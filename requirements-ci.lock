@@ -1,0 +1,7 @@
+# CI-only test tools. Not bundled in the application.
+pytest==9.1.1
+pluggy==1.6.0
+iniconfig==2.3.0
+Pygments==2.20.0
+colorama==0.4.6
+PyYAML==6.0.3

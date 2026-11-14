@@ -87,3 +87,6 @@ MyScreenDraw-v*-update.json
 
 # All classroom/runtime content stays local
 /data/
+
+# Local/CI validation packages and test reports (not release assets)
+/artifacts/
