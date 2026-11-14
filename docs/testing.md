@@ -140,7 +140,15 @@ python -m pytest -q `
 
 `--smoke-ui` 强制 Qt offscreen、禁用软键盘，只证明生产窗口和运行依赖可以构造并正常退出；它不执行完整课堂交互。
 
-2026-11-14 的当前 WIP 已有独立 PyInstaller 构建和 `--smoke-ui` 成功记录，但完整仓库回归尚未得到最终有效结果，因此不能声称当前工作树“全量通过”或“冻结包已验收”。完整状态见 [开发状态](development-status.md)。
+2026-11-14 的当前 WIP 已完成独立 PyInstaller 构建和原冻结 EXE 的 `--smoke-ui`。随后，本地 CI 同款冻结验证也成功完成：
+
+- 两次固定 ZIP 字节一致，`deterministic_zip=true`；
+- ZIP 验收和解压内容核对通过；
+- 原冻结 EXE 与解压后 EXE 的启动检查均通过，`frozen_startup=true`、`extracted_startup=true`；
+- 未签名 ZIP 为 **42,657,631 bytes**，SHA-256 为 `d9f963ed78f554879d000657040e59d7bb501c129bedb7a4b73ad65b9d3fe105`；
+- `validation.json` 明确记录 `ci_validation_only=true`。
+
+这组结果只证明当前本地固定归档、ZIP 校验、解压核对和离屏启动路径，不是正式发布、发行收据、在线 CI 结果或完整业务验收。使用 dummy backend 的全仓回归仍在后台运行，本快照约完成 40%，尚无最终结论，因此不能声称当前工作树“全量通过”“发行冻结包已完成完整业务验收”或“可发布”。完整状态见 [开发状态](development-status.md)。
 
 ## CI 分层
 
