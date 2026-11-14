@@ -1,18 +1,14 @@
 # 贡献指南 / Contributing to MyScreenDraw
 
-感谢你愿意参与。MyScreenDraw 面向**教室触控大屏**，
-所以本项目对"在讲台上不会出错"的要求高于"功能多"。
+MyScreenDraw 面向课堂触控大屏。改动不仅要在单元测试中成立，还要明确区分离屏逻辑、真实 Windows 输入、冻结包和物理设备的证据边界。
 
----
+开始前请阅读 [架构说明](docs/architecture.md)、[测试指南](docs/testing.md)和 [安全策略](SECURITY.md)。需求、问题和规格以 [GitHub Issues](https://github.com/wcr20140908/MyScreenDraw/issues) 为准。
 
-## 1. 快速开始
+## 开发环境
 
-### 环境要求
-
-- Windows 10 / 11（程序使用 Win32 API，暂不支持 macOS / Linux 运行）
-- Python 3.10 – 3.12（开发基线为 3.11）
-
-### 搭建
+- Windows 10/11 x64；应用依赖 Win32 和 PyQt6，不支持在 macOS/Linux 上运行成品界面。
+- Python 3.11；当前锁文件由 Python 3.11.9 生成。
+- PowerShell。
 
 ```powershell
 git clone https://github.com/wcr20140908/MyScreenDraw.git
@@ -20,204 +16,147 @@ cd MyScreenDraw
 
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-
-# 可复现安装（推荐）
+python -m pip install --upgrade pip
 python -m pip install -r requirements.lock
-
-# 测试依赖不在运行时/构建锁文件中；pytest-subtests 用于 subTest 结果报告
 python -m pip install pytest pytest-subtests
+```
 
-# 需要打包时再装构建依赖
+需要打包时再安装构建依赖：
+
+```powershell
 python -m pip install -r requirements-build.lock
 ```
 
-### 运行
+CI 使用额外的 `requirements-ci.lock` 固定 pytest 等测试工具；这些依赖不进入应用便携包。
+
+源码启动：
 
 ```powershell
 python main.py
 ```
 
-按 **F12** 隐藏到系统托盘，单击托盘图标恢复。完全退出使用托盘菜单并处理保存确认。
+F12 和主栏关闭按钮会隐藏到托盘，不会退出进程。完全退出请使用托盘菜单。
 
-### 跑测试
+## Issue 与改动范围
 
-当前基线为 **6.0.1**。本轮构建、隔离重启与手动迁移证据及未覆盖项见 [6.0.1 验证记录](docs/release-validation-6.0.1.md)，离屏结果不能替代实屏与触控验收。源码目录不允许应用内覆盖安装；从源码开发时请使用版本控制流程更新源码，不将便携包覆盖进工作树。
+较大功能、行为变化、数据格式或发布流程修改应先关联 Issue。当前数据保存健康、诊断隐私、课堂配置档案和 Qt 打包验收在 [#21](https://github.com/wcr20140908/MyScreenDraw/issues/21) 跟踪；Qt 便携包收窄也延续 [#20](https://github.com/wcr20140908/MyScreenDraw/issues/20)。
 
-6.0.1 的重点验收是独立下载状态、已知/未知总大小进度、取消、目标版本与旧 PID 传递、安全等待、版本/重启验证、失败回滚及 `data/`、`exports/` 保全。6.0.0 自身更新代码有缺陷，新包不能追溯修复旧进程；用户迁移应遵循 README 的手动换目录步骤。
+保持提交单一目的并尽量小：
+
+- 不把功能、格式化、依赖升级和历史文档清理混在一个提交；
+- 不覆盖或清理其他贡献者的未提交/已暂存工作；
+- 不提交 `data/`、`exports/`、构建产物、真实名单、项目、日志、截图、凭据或签名私钥；
+- 不通过放宽断言、删除测试或跳过失败来制造绿色结果。
+
+## 项目结构
+
+| 路径 | 主要职责 |
+| --- | --- |
+| `main.py` | 应用编排、画布、控制面板、输入、页面、工具和更新 UI |
+| `app_lifecycle.py` | 托盘、隐藏/恢复、退出和重启 |
+| `persistence.py` | 项目与自动保存校验、大小边界和原子写入 |
+| `runtime_paths.py` | 普通运行、冻结包和私有教学运行的数据路径 |
+| `teaching/` | 离线课程、独立练习进程、协议、状态和教学展示 |
+| `update_sources.py`、`update_notes.py` | GitHub/GitCode 更新来源和本地说明历史 |
+| `release_artifact.py`、`sign_update.py` | 发布收据、包/源码绑定和更新描述验证/签名 |
+| `tests/` | 单元、离屏回归、原生输入探针和冻结包验收 |
+| `docs/` | 用户、架构、测试、发布和历史验收记录 |
+
+当前工作树还可能包含未发布模块。以 [开发状态](docs/development-status.md) 为准，不要把源码存在或测试文件存在写成已发布功能。
+
+## 测试
+
+### 针对性测试
+
+先运行与改动直接相关的测试。离屏 Qt 测试同时设置 `QT_QPA_PLATFORM=offscreen` 和 `PYNPUT_BACKEND=dummy`；后者避免全局键盘后端在无桌面/CI 环境初始化失败。
 
 ```powershell
-$env:QT_QPA_PLATFORM = "offscreen"
-python -m pytest -q --ignore=tests/test_touch_injection.py --ignore=tests/test_multitouch_injection.py --ignore=tests/test_multitouch.py
+$oldQt = $env:QT_QPA_PLATFORM
+$oldPynput = $env:PYNPUT_BACKEND
+try {
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    $env:PYNPUT_BACKEND = 'dummy'
+    python -m pytest -q tests/test_project_roundtrip.py
+    if ($LASTEXITCODE -ne 0) { throw 'Targeted tests failed' }
+} finally {
+    $env:QT_QPA_PLATFORM = $oldQt
+    $env:PYNPUT_BACKEND = $oldPynput
+}
 ```
 
-上面的命令显式设置离屏模式，并排除真实触控层。测试完成后，在同一终端启动实际程序前执行 `Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue`。真实触控注入层必须另行授权、单独运行，不属于默认构建门禁。覆盖范围与跳过项说明见 [测试指南](docs/testing.md)。
+### 完整离屏回归
 
-### 打包便携版（Windows）
+```powershell
+$oldQt = $env:QT_QPA_PLATFORM
+$oldPynput = $env:PYNPUT_BACKEND
+try {
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    $env:PYNPUT_BACKEND = 'dummy'
+    python -m pytest -q -rs `
+        --ignore=tests/test_touch_injection.py `
+        --ignore=tests/test_multitouch_injection.py `
+        --ignore=tests/test_multitouch.py
+    if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
+} finally {
+    $env:QT_QPA_PLATFORM = $oldQt
+    $env:PYNPUT_BACKEND = $oldPynput
+}
+```
+
+真实输入和截图测试会占用桌面，必须获得用户授权并单独运行。不要在 CI、上课期间或其他程序有未保存工作时自动启动。完整分层见 [测试指南](docs/testing.md)。
+
+### 回归测试要求
+
+- Bug 修复应包含能复现旧行为的回归测试；重要判定器应有已知坏输入或 mutation 负对照。
+- 新功能覆盖正常路径、失败路径和至少一个边界条件。
+- UI/布局使用尺寸、状态和真实入口断言；不要只直接调用最终业务方法。
+- 数据写入测试使用临时目录和合成数据，并验证失败后没有触碰真实用户目录。
+- 隐私测试应注入姓名、路径、文件名和异常文本，确认日志/支持导出不泄露，而不是只测普通字符串。
+- 打包策略同时验证源码逻辑与冻结产物；源码测试不能代替 EXE 启动和包内容核对。
+
+## 构建
 
 ```powershell
 .\build.ps1
 ```
 
-脚本会清理并重建 `build/` 和 `dist/`，请勿在其中存放用户数据。构建结果位于 `dist/MyScreenDraw/`（PyInstaller onedir）；脚本还会在仓库根目录生成便携 ZIP 和 `.sha256`，不是让用户下载源码归档。
-构建脚本会随包分发 `LICENSE` 与 `THIRD_PARTY_LICENSES.txt`（分发材料的一部分，不替代完整许可复核），
-`MyScreenDraw.spec` 已关闭 UPX 压缩。当前构建门禁锁定 `6.0.1`（已发布；具体覆盖范围见验证记录）；版本号同步不等于验证通过。下一版本须同步版本资源与门禁。完整步骤见 [发布指南](docs/releasing.md)。
+`build.ps1` 会删除并重建仓库内的 `build/` 与 `dist/`，运行完整离屏回归、PyInstaller、构建目录和解压目录的 `--smoke-ui`，然后生成便携 ZIP、校验与收据。不要在这些目录存放用户数据。
 
----
+本地构建成功不等于正式发布。发布还需要干净且明确的源码提交、冻结包验收、包/源码收据、签名更新描述文件、平台附件核对和公开回下载验证。不要在普通 PR 中发布、签名或使用维护者凭据。
 
-## 2. 项目结构
+`.github/workflows/windows-ci.yml` 的冻结层调用 `scripts/ci_frozen_smoke.py` 生成 `unsigned-validation.zip` 和 `validation.json`。两者都是 CI 验证证据，不是正式 Release 资产；脚本不签名、不发布，也不封存发行验收。
 
-```text
-main.py                 主程序：画布、控制面板、识别器、更新与编排
-app_lifecycle.py        托盘、后台、退出与重启生命周期
-toolbar_windows.py      分体工具栏与 LOGO 窗口
-formula.py              结构化公式布局与绘制
-touch_keyboard.py       Windows 触摸键盘管理
-ui_icons.py             绘制工具与笔形图标
-display_utils.py        屏幕/DPI/直尺/量角器的纯函数（无 Qt 依赖，易测试）
-persistence.py          项目文件 schema、校验、原子写入
-calculator.py           基于 AST 白名单的安全表达式求值
-eps_export.py           EPS 导出序列化
-i18n.py                 界面文案与语言选择
-version.py              唯一版本号来源
-tests/                  单元与回归测试
-docs/                   架构、发布、签名、代码来源审计等文档
-```
+## 代码与文案规范
 
-### 三个核心类（都在 `main.py`）
+- Python 使用 4 空格缩进，优先保持现有模块边界和命名。
+- `main.py` 仍然较大；每次只提取一个可测试职责，不做无法审查的大规模重写。
+- 所有用户可见文案通过 `tr()` / `trf()`，并同步八种语言。
+- Qt 虚函数和异步回调不能让异常逃逸到事件循环；错误需要可诊断，但日志不得记录任意用户文本或路径。
+- 捕获具体异常；确需兜底时记录经过脱敏的错误类别，并保持用户可理解的提示。
+- Win32 窗口层级、输入穿透、触控和 DPI 代码应注释“为什么”，并配套相应层级的验收。
+- 持久化格式必须有版本、类型/大小边界和旧数据迁移策略；写入优先使用原子替换。
 
-| 类 | 职责 |
-| --- | --- |
-| `DrawingCanvas` | 全屏透明画布：笔迹、图形、文本、选择、教具、撤销栈 |
-| `ControlPanel` | 悬浮工具栏、所有子菜单、设置持久化、窗口置顶管理 |
-| `StrokeShapeRecognizer` | 纯几何的手绘图形识别（无模型、无网络） |
+## 提交与 PR
 
-> `main.py` 目前偏大，我们正按 `docs/architecture.md` 的计划**渐进**拆分。
-> 请**不要**提交"大规模重写 main.py"的 PR，它无法被安全审查。
-> 小步、可测试、单一职责的拆分 PR 非常欢迎。
-
----
-
-## 3. 提交流程
-
-1. 先开 Issue 讨论（Bug 除外，小 Bug 可直接 PR）
-2. 从 `main` 切分支：`fix/xxx`、`feat/xxx`、`docs/xxx`
-3. 编码 + **补测试**
-4. 本地跑通上面的离屏 pytest 命令；UI/输入相关修改另附实屏验收证据
-5. 提交 PR，填写模板
-
-### 提交信息
-
-建议使用 Conventional Commits：
+提交信息建议采用 Conventional Commits，例如：
 
 ```text
-fix(canvas): 停笔定形后继续书写不再另起一笔
-feat(export): 支持导出 SVG
-docs(readme): 补充快捷键表
-test(layout): 锁定横版白板区不被撑高
+fix(persistence): surface autosave write failures
+feat(profiles): add bounded classroom profiles
+test(packaging): audit Qt payload sources
+docs(readme): separate user and development guidance
 ```
 
----
+PR 描述应列出：
 
-## 4. 代码规范
+- 关联 Issue 和范围；
+- 用户可见变化及未实现项；
+- 实际运行的命令、退出码、通过/失败/跳过情况；
+- 是否运行过原生桌面、冻结包或物理设备测试；
+- 数据迁移、隐私、回滚和发布影响。
 
-### 硬性要求
+不要把“测试文件已添加”“CI 已配置”或“构建脚本存在”写成已经在线通过。证据必须来自对应提交和对应产物的实际执行。
 
-- **Python 3.10+ 语法**，4 空格缩进，遵循 PEP 8
-- **不要引入新的第三方依赖**，除非在 Issue 中讨论并达成一致
-  （每多一个依赖都会增大发行包体积并带来许可证问题）
-- **所有面向用户的文案必须走 `tr()`**，禁止在界面里硬编码中文或英文
-  （见 `i18n.py`；新增文案要同时补齐全部语言）
-- **不要用裸 `except Exception` 吞掉错误**。请捕获具体异常
-  （`OSError` / `ValueError` / `json.JSONDecodeError` / `RuntimeError` 等），
-  并通过 `notify_user()` 给出用户能看懂的提示
-- **Qt 虚函数（如 `paintEvent`）内不得抛出异常**：PyQt6 遇到未捕获异常会直接终止进程
+## 行为准则与许可证
 
-### 注释
-
-本项目的注释风格是**解释"为什么"，不复述"做了什么"**。
-尤其是涉及 Win32 窗口层级、触控手势、Qt 布局这些反直觉的地方，
-请写清楚**踩过什么坑**，否则后来者会把修复改回去。
-
-反例：
-
-```python
-self.timer.stop()   # 停止定时器
-```
-
-正例：
-
-```python
-# 弹出期间必须停掉置顶心跳：心跳里的 force_topmost(画布) 会把全屏画布拉到置顶层最顶端，
-# 这个 QMenu 没有 owner 保护，500ms 内就会被画布盖住。
-self.timer.stop()
-```
-
----
-
-## 5. 测试要求
-
-| 改动类型 | 测试要求 |
-| --- | --- |
-| 修 Bug | **必须**先写一个能复现该 Bug 的失败测试 |
-| 新功能 | 覆盖正常路径 + 至少一个边界情况 |
-| 布局/UI | 用尺寸断言锁定（参考 `tests/test_touch_layout.py`） |
-| 识别算法 | 用合成笔迹做准确率断言，不要只测单个样例 |
-| 纯函数 | 直接单测（`display_utils.py`、`persistence.py`、`calculator.py`） |
-
-写 UI 测试的技巧：`tests/test_touch_layout.py` 里有构造真实
-`QMouseEvent` 驱动完整"按下→拖动→停笔→抬笔"链路的例子，可直接借用。
-
----
-
-## 6. 触控大屏注意事项
-
-这是本项目最容易翻车的地方，改动前务必了解：
-
-1. **不要给按钮加全局 `min-height`**
-   Qt 样式表里 `min-height` 会和上下 `padding` **相加**。
-   v4.8.0 就因此把每颗按钮撑到 50px 以上，整条工具栏变形。
-   要放大触控目标，请调整具体控件，不要动全局 `QPushButton` 规则。
-
-2. **触屏没有右键**
-   程序主动关闭了 Windows 的"按住变右键"手势（否则会打断停笔定形）。
-   因此任何**只能靠右键完成**的操作，都必须再提供一个可点击入口
-   （例如教具的红色 ✕、图形工具的"取消取点"按钮）。
-
-3. **窗口置顶很脆弱**
-   画布是全屏置顶窗口，面板必须显式排在它之上。
-   新增浮动窗口时，记得加入 `bind_topmost_stack()` 管理的列表。
-
-
-
----
-
-## 7. 许可证
-
-本项目采用 **GPL-3.0-or-later**（见 `LICENSE`）。
-
-提交 PR 即表示你同意：
-
-- 你的贡献以 GPL-3.0-or-later 授权；
-- 你有权提交这些代码（不是从不兼容许可证的项目复制而来）。
-
-**特别提醒**：不要复制未经授权或许可证不兼容的代码。兼容性不能简单按“是不是 MIT”判断；保留原作者署名与许可证，结合具体组件和分发方式复核。若你参考了其他开源项目的实现，
-请在 PR 描述中注明来源与其许可证，我们会记入 `docs/provenance-audit.md`。
-
----
-
-## 8. 需要帮手的方向
-
-| 方向 | 难度 | 说明 |
-| --- | --- | --- |
-| 英文/其他语言翻译 | ⭐ | `i18n.py`，改动集中、风险低 |
-| 真机测试反馈 | ⭐ | 有触控大屏就能帮上忙 |
-| 文档与教程 | ⭐ | 用户手册、录屏 |
-| 手绘识别准确率 | ⭐⭐⭐ | 需要几何功底与评测意识 |
-| `main.py` 渐进拆分 | ⭐⭐⭐ | 见 `docs/architecture.md`，务必小步 |
-| 性能优化（空间索引） | ⭐⭐⭐ | 大页面命中测试与重绘 |
-
----
-
-## 9. 行为准则
-
-参与本项目即表示你同意遵守 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)。
+参与项目即表示同意遵守 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。贡献按 [GNU GPL v3 或更高版本](LICENSE)发布；新增依赖或素材前必须核对许可证并更新 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)。

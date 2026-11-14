@@ -1,315 +1,127 @@
-# Architecture and maintenance boundaries
+# 架构与维护边界
 
-This document describes the **v6.2.0 released architecture**, reviewed
-on 2026-10-18. MyScreenDraw is a Windows desktop application built with Python and PyQt6;
-packaging targets a PyInstaller onedir Windows x64 build.
+本文以已发布的 **v6.3.0** 为稳定基线，并单独标记 2026-11-14 工作树中的未发布模块。源码存在、测试存在或 `version.py` 仍为 6.3.0，都不表示工作树的新功能已经进入 6.3.0 成品包。
 
-Historical baseline: v6.0.0 was reviewed on 2026-10-03, packaged and published.
-Its source contracts below retain their introduction context; current v6.2.0
-release results are recorded in the release and testing documents.
+MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 PyInstaller onedir。项目采用单一业务上下文：批注、白板、课堂工具、教学与更新都属于同一应用，不拆成网络服务，也没有远程形状识别模型。
 
-## Modules
+## 运行拓扑
 
-| Module | Responsibility |
+普通运行由一个主 Qt 进程拥有画布、悬浮工具栏和用户数据。内置教学练习按需启动一个受父进程管理的私有子进程。
+
+1. `main.py` 创建 `ControlPanel` 与 `DrawingCanvas`，加载运行路径、配置和本地状态。
+2. `app_lifecycle.py` 管理显示、折叠、隐藏到托盘、重启和真正退出。
+3. 画布处理批注、白板页面、选择、文本、公式、媒体和教具；工具栏与子窗口通过 Win32/Qt 层级规则保持在画布上方。
+4. 项目、配置、名单、自动保存和教学进度写入本地运行目录；导出写入用户选择的位置或 `exports/`。
+5. 启用更新时，配置加载后在第一个 UI 事件循环异步检查所选 GitHub/GitCode 线路。
+6. 教学中心启动私有练习目录与独立进程，通过有界本地协议回传结果；普通课堂文档不交给练习进程持久化。
+
+## 已发布模块
+
+| 模块 | 责任 |
 | --- | --- |
-| `main.py` | Application bootstrap, `DrawingCanvas`, `ControlPanel`, shape recognition, input routing, page state, imports/exports, updates, and classroom-tool orchestration |
-| `release_notice.py` | Normalized launch/version notice policy and presentation-only dismissible settings card |
-| `pen_defaults.py` | Independent preset normalization, capture/apply helpers, and embeddable preset editor; no main import or persistence ownership |
-| `app_lifecycle.py` | Tray, hide/restore, exit confirmation, restart, and lifecycle state |
-| `toolbar_windows.py` | Separate `LogoWindow` and `ToolbarWindow`, screen-bound positioning |
-| `persistence.py` | Project/autosave validation, size limits, JSON/gzip I/O, and atomic writes |
-| `display_utils.py` | Display selection, DPI, calibration, and measurement math |
-| `formula.py` | Structured formula layout and painting |
-| `touch_keyboard.py` | Windows touch-keyboard integration and cleanup |
-| `eps_export.py` | EPS serialization without an additional export dependency |
-| `calculator.py` | AST-whitelisted arithmetic evaluation |
-| `i18n.py` / `ui_icons.py` | Eight-language UI catalogue and generated tool icons |
-| `version.py` | Application version; Windows version resources and build guard must be synchronized |
-| `runtime_paths.py` | Separate installation/resources from ordinary or owned private-practice data paths and capability policy |
-| `teaching/` | Offline catalog, result-driven engine, private-process broker, progress store and teaching presentation/adapters |
-| `board_view.py` | Per-page camera transform and one/two-contact navigation; no in-place scaling of document objects |
-| `page_list.py` | Width-adaptive thumbnail grid and explicit model-order drag requests |
-| `custom_colors.py` | Validated custom light/dark UI colour schemes and editor |
-| `update_notes.py` | Bounded local running-version history and release-note presentation; network fetches supplied by the host |
-| `release_artifact.py` / `teaching/packaging.py` | Source-bound release receipts, package hygiene and exact offline teaching-resource inventory |
+| `main.py` | 应用启动、`DrawingCanvas`、`ControlPanel`、输入路由、页面/工具编排和更新 UI |
+| `app_lifecycle.py` | 托盘、隐藏/恢复、退出确认、重启和生命周期状态 |
+| `toolbar_windows.py` | 独立 LOGO/工具栏窗口、拖动、折叠和屏幕边界 |
+| `persistence.py` | 项目与自动保存 schema、大小/数量边界、JSON/gzip 和原子写入 |
+| `runtime_paths.py` | 安装资源、普通用户数据和私有教学数据的路径所有权 |
+| `board_view.py` | 每页相机变换、平移/缩放与文档坐标映射 |
+| `page_list.py` | 多列页面缩略图、选择、排序提示和显式重排请求 |
+| `formula.py`、`touch_keyboard.py` | 结构化公式和 Windows 触摸键盘管理 |
+| `display_utils.py` | 屏幕、DPI、校准和测量数学 |
+| `eps_export.py`、`export_pipeline.py` | 导出序列化和逐页导出流程 |
+| `calculator.py`、`calculator_panel.py` | AST 白名单计算和课堂计算器 UI |
+| `i18n.py`、`ui_icons.py` | 八语言文案和程序生成图标 |
+| `update_sources.py` | GitHub/GitCode API、官方附件 URL 和来源约束 |
+| `update_notes.py`、`update_indicator.py` | 本地更新说明历史和设置按钮提示 |
+| `release_artifact.py`、`sign_update.py` | 源码/包收据和 Ed25519 更新描述文件 |
+| `teaching/` | 离线目录、练习子进程、协议、状态、展示和业务结果适配 |
+| `version.py` | 应用版本唯一来源；构建资源与发布门禁必须同步 |
 
-`main.py` still owns tightly coupled classroom interaction paths. This is not a
-web application, and it does not use a remote model for shape recognition.
+`main.py` 仍包含大量耦合的课堂交互。维护策略是一次提取一个可测试职责，而不是同时重写画布、生命周期和窗口层级。
 
-## Pen settings and stored ink
+## 当前未发布工作树模块
 
-The permanent styles are pen, fountain, brush, calligraphy, pencil, crayon, chalk,
-neon, dashed, rainbow, and arrow. Highlighter and laser are separate tools.
+以下模块属于进行中的 #21/#20 相关工作或同一轮界面拆分，尚未发布：
 
-- `PEN_STYLES` and `PEN_STYLE_OPTIONS` define styles and advanced option ranges.
-- `DrawingCanvas.pen_profile()` supplies each style's colour, width, and
-  speed-to-width settings. `collect_settings()` writes `pen_profiles`;
-  `load_settings()` migrates legacy shared values into independent profiles.
-- Advanced options are normalized before use. A stroke retains its own settings;
-  changing the active tool must not retroactively change existing ink.
-- `clone_segment()`, serialization, undo/redo, copying, and transforms must preserve
-  style/options, fractional widths, and nib orientation. Rotating calligraphy also
-  rotates the nib.
-- Textured, dashed, and neon styles are grouped to avoid seams from per-segment
-  composition. Texture generation is deterministic and cached.
-- PNG/PDF retain texture effects. SVG textures and EPS texture/glow output have
-  documented fallbacks; see the [README](../README.en.md).
+| 模块 | 计划边界 |
+| --- | --- |
+| `persistence_health.py` | 按配置、名单、自动保存、课堂档案等组件记录独立失败/恢复状态，并显示非模态、不抢焦点的状态提示 |
+| `diagnostic_privacy.py` | 诊断字段白名单、错误类型化、文本日志格式、30 天保留、只清理自有日志和脱敏支持导出 |
+| `classroom_profiles.py`、`classroom_profiles_ui.py` | 最多三个本地课堂偏好档案；过滤文档、名单、路径、更新和教学进度；预览、确认和一次撤销 |
+| `packaging_policy.py` | PyInstaller 二进制/Qt 资源来源审计，精确保留八个 Qt 翻译并排除已确认的外部 DLL/未用插件 |
+| `portable_archive.py` | 固定 Python/zlib/压缩等级和成员顺序的可复现便携 ZIP |
+| `toolbar_layout.py`、`interface_layout_copy.py` | 展开/鼠标状态的工具栏配置、校验和八语言文案 |
+| `dialog_presentation.py`、`popup_placement.py` | 应用拥有的对话框外观和基于逻辑屏幕坐标的稳定放置 |
+| `ui_access.py` | 只读查询当前进程 TokenUIAccess；不提权、不改令牌或系统策略 |
+| `feature_copy.py` | 数据健康、诊断、课堂档案等未发布功能的八语言文案 |
 
-## Teaching process and result ownership (6.2.0)
+这些模块的接口仍可能变化。已发布行为只由 v6.3.0 标签、发布包和 [6.3.0 验收记录](release-validation-6.3.0.md)证明。当前状态见 [开发状态](development-status.md)。
 
-`TeachingCoordinator` in `teaching/application.py` owns the ordinary application's
-entry points and parent-owned `data/tutorial_state.json`. `PracticeSession` in
-`teaching/practice.py` launches an owned `QProcess`, using the same EXE when frozen
-or the source entry point otherwise. After the child's hello/ready handshake, the
-parent suspends ordinary work before authorizing activation. Stop messages alone
-do not prove exit: cleanup/restoration waits for the owned child to exit. Failed
-restoration retains a retryable token rather than claiming the original work is
-restored. A private child cannot launch another practice process.
+## 窗口、输入与生命周期
 
-`teaching/bootstrap.py` binds `RuntimePaths` before logging or widget creation.
-Practice uses a fresh marked temporary root, verified with an installation key,
-session ID and nonce; document I/O is confined to that root. Bundled resources stay
-separate and fixtures are copied into private practice storage. `RuntimeContext`
-disables ordinary recovery, global keyboard hooks, tray, updates, autostart, usage
-tracking and desktop capture in practice. These are application boundaries, not an
-OS sandbox. The local socket protocol (`transport.py`, `protocol.py`) authenticates
-the session, bounds frames/data and rejects malformed or replayed messages; the
-broker validates phase transitions and progress acknowledgements. Only the parent
-persists learning progress; a `persisted=false` acknowledgement must remain visible
-as a save failure, not silently become durable completion.
+画布是全屏透明/白板窗口；LOGO、工具栏、菜单、文字/选择面板和课堂工具构成应用拥有的浮窗链。绘图模式由画布接收输入；鼠标模式依赖 Windows 原生窗口样式把输入交给下层应用，Qt 标志本身不能证明跨进程穿透有效。
 
-Courses in `assets/tutorials/` are declarative offline data validated by
-`CatalogLoader`; `TutorialEngine` consumes business results, not click counts.
-Adapters in `main.py` and `teaching/*_actions.py` capture an `OperationContext`
-**at action entry**, carrying session ID, run ID, step epoch and operation ID.
-Only an issued context for the current wait clause can submit a terminal result;
-its outcome and details must match. Success, cancellation, failure and partial
-export results are distinct. Entry to a step, pause/resume and stopping invalidate
-pending contexts; satisfying a sequence clause also retires outstanding operations
-so one earlier action cannot satisfy the next clause. Delayed callbacks must not
-obtain a new token after the step has changed. Fixture setup and programmatic
-reveal/navigation are suppressed, and only information steps accept “Next”.
+LOGO 与已附着工具栏按横竖布局作为整体拖动；折叠后只保留 LOGO。窗口层级维护必须尊重外部受保护窗口和教学提示，避免用高频无条件 `SetWindowPos` 造成白板重组闪烁。
 
-Document batches retain entry-time tokens across native dialogs and flush results
-after normal UI cleanup. Stroke/recognition adapters wait for the appropriate
-commit/release boundary. `roam_actions.py` checks the actual camera change, page
-identity, preserved document/history and zoom anchor or Fit/Home destination;
-no-op navigation is not completion. Reordering must preserve page identities and
-match the complete expected order, not merely move the requested page to the front.
-Presentation, highlights and example panels must dodge interaction regions; hiding
-or moving blockers in a test is not evidence that the shipped layout is usable.
+F12 由全局键盘监听线程捕获，再通过 Qt 信号切回主线程。F12 与主栏关闭按钮调用“隐藏到后台”，不是 `QApplication.quit()`。真正退出、保存确认、更新线程停止、自动保存排空和触摸键盘清理由托盘退出/统一退出路径负责。私有教学进程不启用普通全局键盘与托盘策略。
 
-## Infinite whiteboard and page overview (6.2.0)
+完整键盘导航、快捷键发现和无障碍实现目前只有调研，没有发布实现；不能从现有 F12、accessible name 或 Qt 默认焦点行为推导为已完成。
 
-`infinite_whiteboard` defaults on. In whiteboard mode, choosing roaming captures
-mouse/single-contact drags and wheel/two-contact zoom; it is not desktop mouse
-passthrough. `BoardView` maps floating-point document coordinates to the viewport,
-with zoom clamped to 0.1–8.0. `BoardGesture` rebases its anchor when contact IDs
-change. Pen/eraser/selection input maps back to document coordinates, while dirty
-rectangles map to the view; navigation must not rewrite ink geometry or history.
-Settings exposes Home (origin, 100%) and Fit (all content on the current page).
+## 文档、设置与数据所有权
 
-Each page stores optional `view = {x, y, zoom}` alongside its identity, name and
-content; missing views use origin/100%, and persistence validates finite offsets
-and bounded zoom. Switching, copying, project save/open and autosave retain that
-view. Content bounds, thumbnails and PNG/PDF/SVG/EPS export include negative and
-offscreen document content rather than just cropping the current camera viewport.
-“Infinite” means a navigable document plane, not unlimited memory, file size or
-removal of existing persistence/export limits.
+普通便携运行的数据默认位于程序目录：
 
-The overview is positioned above the page rail. `PageListWidget` wraps left to
-right into width-dependent columns (normally 1–4 in the host's capped panel),
-scales the complete thumbnail and reserves space for captions. A single click
-selects the current page while leaving the list open for further operations;
-a double click enters the page and closes the list. Vertical scrolling, positional
-page numbers, close control and visible/revision-keyed rendering remain separate
-from page content.
+- `data/config.json`：普通设置；
+- `data/roster.json`：点名名单；
+- `data/autosave/`：自动保存；
+- `data/tutorial_state.json`：父进程拥有的教学进度；
+- `data/events.jsonl`、`data/app.log`：本地诊断；
+- `exports/`：默认导出。
 
-Internal OLE drag shows a blue insertion line with a white outline and end caps:
-above/below an item in a single column, or left/right in a multi-column grid.
-Gaps resolve to the nearest item, and the cue updates during edge autoscroll.
-The cue and the explicit source/destination reorder share the same insertion-slot
-calculation. The document updates once and retains the active page identity.
-It must not rely on IconMode's free icon placement or remove a newly rebuilt row
-a second time. Cross-row insertion and edge autoscroll require native acceptance,
-not only direct calls to drop handlers.
+项目文件包含页面身份、名称、内容、每页视图和内嵌媒体。持久化层验证对象数量、坐标、缩放、媒体大小和解压后大小，并使用临时文件、`fsync` 与 `os.replace` 原子替换。无限白板表示可导航文档平面，不表示无限内存或取消文件上限。
 
-Default names are persisted in the existing page `name` field, just like renamed
-pages. Legacy empty names are filled in their original order on first load or
-normalization, before reordering; new pages avoid names already in use among the
-default page names. Moving a page preserves its name, identity and content through
-save/reopen. Names do not represent the current ordinal: the page-count control
-continues to show the current position and total.
+设置、名单、自动保存、课堂档案和教学进度是不同组件。一个组件恢复成功不能清除其他组件的失败状态。未发布的数据健康模块遵循这个独立状态原则。
 
-## Classroom preferences (introduced in 6.0.0)
+v6.3.0 的事件和文本日志仍可能记录姓名、文件名/路径或异常文本。当前工作树的脱敏模块不会追溯改变旧包或旧日志；安全保证必须按发行版本书写，详见 [安全策略](../SECURITY.md)。
 
-The controls live in **Settings**: the notice is first in the scrollable content;
-**Drawing** contains **Restore pen after page turn**, followed by the custom-defaults
-switch and editor. See the [user instructions](../README.en.md) and
-[approved design](plans/2026-10-03-classroom-preferences-design.md). These are source
-contracts, not evidence of runtime or final-package acceptance.
+## 更新流程与信任边界
 
-### Notice policy and session ownership
+正常启动在配置加载后调用 `schedule_startup_update_check()`，通过零延迟 Qt 任务开始第一次异步检查，并启动 24 小时周期计时。关闭更新、私有教学运行、退出中或已有检查/下载任务时不会叠加请求。
 
-`release_notice.py` normalizes `notice_state = {launches, last_version}` and returns
-an updated state plus eligibility from `begin_notice_session()`. Eligibility is the
-first three normal launches OR a version change relative to the preceding launch,
-including downgrades and returns to a previously used version. It is not a history
-of every version ever seen. Invalid counts become zero; integer counts are clamped
-to 0–2,147,483,647; non-string saved versions become an empty string.
+更新来源和频道是两个独立设置：
 
-`ControlPanel.begin_usage_session()` is guarded to run once and is called after
-normal startup loads settings. It persists the advanced state even if Settings is
-never opened. The smoke branch exits before this call; constructing a panel or
-opening Settings alone does not advance the count. The helper itself has no I/O
-or session deduplication. Tests that explicitly call it still advance their supplied
-state; test isolation remains the caller's responsibility.
+- 来源：GitHub（默认）或 GitCode；
+- 频道：稳定版或预览版。
 
-`ReleaseNoticeCard` renders localized plain text in light/dark amber styling; it
-neither opens Settings nor interprets the project URL as an active link. Closing
-hides the card and emits `dismissed`; the panel owns `_notice_visible` for this run.
-Reopening Settings does not redisplay a dismissed card. Dismissal is not persisted;
-resetting the saved configuration resets launch history. Paid third-party services
-are identified as the provider's responsibility, not official project fees.
+检查、说明和下载都使用当前来源；切换来源会丢弃旧来源的候选和过期响应。自动检查只提示新版，下载与安装分别确认。
 
-### One-shot return after whiteboard page changes
+v6.3.0 起，客户端先验证内置公钥签名的更新描述文件，再校验 ZIP 大小/哈希、EXE 哈希、源码提交、归档安全和安装清单。Ed25519 描述文件签名不是 Windows Authenticode。平台凭据和私钥不属于运行时架构，不能进入应用、配置或包。
 
-`DrawingCanvas.arm_page_pen_return()` sets transient `_page_return_pending` only
-in whiteboard mode, with `whiteboard_auto_pen` enabled, and when drawing mode is off
-or `draw_state` is not PEN/MARKER/LASER. New-page creation, actual `switch_page()`
-navigation (including thumbnails), and deletion of the current page invoke it.
-Boundary no-ops, the current thumbnail, and deleting another page do not arm it.
-Deletion of the only page leaves a blank page and follows the current-page path.
+## 教学与真实桌面边界
 
-`sync_canvas_input_mode()` keeps input available while the return is pending.
-A non-synthesized left mouse press or a nonempty TouchBegin calls
-`consume_page_pen_return()` before normal input dispatch. It selects
-`last_annotate_tool` through `set_tool()` and continues the same event instead of
-requiring a second contact. PEN uses the retained `pen_style`; MARKER and LASER
-remain distinct, and LASER still leaves no permanent ink. Existing touch ownership
-and mouse-synthesis handling remain in place; this path is not proof of compatibility
-with every physical touch device.
+`TeachingCoordinator` 由普通父进程拥有，`PracticeSession` 启动受控子进程。子进程在日志和窗口创建前绑定私有 `RuntimePaths`，禁用普通恢复、全局键盘、托盘、更新、自启、使用统计和桌面采集。协议使用会话 ID、nonce、阶段和操作 token 限制旧结果、重放和越界消息。
 
-Deliberate tool selection (including same-tool clicks), mouse/drawing mode changes,
-leaving the whiteboard, or disabling the option cancels the pending return. Opening
-Settings alone does not. The flag is neither stored in settings nor attached to a
-page/project. Mouse passthrough outside the whiteboard is unchanged.
+课程是 `assets/tutorials/` 中的离线声明数据。教学引擎依据真实业务结果推进，不以点击次数、夹具准备或直接赋值冒充完成。父进程持久化教学进度，并在练习结束后恢复普通工作。
 
-### Presets are separate from live pen profiles
+这仍是应用级隔离，不是 OS 沙箱。教学离屏流程、Windows 原生注入、冻结 EXE 和物理触屏是不同验收层级；内置教学通过不能证明当前投影软件、驱动或教学一体机的真实行为。
 
-`pen_defaults_enabled` is one global, default-off switch. `pen_defaults` contains
-13 independent entries: the 11 `PEN_STYLES`, `marker`, and `laser`. Permanent pens
-store `color`, `width`, `speed_width`, and applicable `options`; calligraphy adds
-`calligraphy_angle`. Marker stores `color`, `width`, and `alpha_pct`; laser stores
-only `color` and `width`. `PEN_STYLES`/`PEN_STYLE_OPTIONS` are passed from the host.
-Missing/corrupt fields use factory values, unknown fields are dropped, dimensions
-are clamped, and out-of-range style options use their declared defaults. Copies
-prevent live edits from mutating saved presets or another style.
+## 构建、CI 与发布边界
 
-`PenDefaultsEditor` edits the selected key, not necessarily the active tool. Its
-Save action emits `preset_saved`; Capture reads that key's live settings and emits
-`current_captured`, replacing its draft. Both connect to `save_pen_default()` for
-persistence, not live application. Dropdown changes do not switch the canvas tool
-or save settings. Valid drafts survive dropdown changes, but are not persistent;
-invalid colours disable Save. The editor remains usable with the global switch off.
+`MyScreenDraw.spec` 生成 PyInstaller onedir。稳定版构建包含许可证、八语言 Qt 资源、教学资源和运行依赖；用户数据、测试证据、截图、日志和凭据不得进入包。
 
-`apply_current_pen_default()` is called after settings restoration and actual tool
-or pen-style re-entry when enabled. Turning the switch on also finishes active ink
-and applies the current annotation tool's preset. Same-tool/same-style clicks do
-not reload it, and no per-stroke application occurs. Automatic page return uses the
-same `set_tool()` path; it does not bypass the preset switch. Saving or capturing
-alone does not apply; temporary regular-settings edits do not overwrite presets.
-Turning the switch off keeps the current live values and saved presets. The helper
-`apply_preset()` only changes the selected live configuration: the host owns stroke
-completion, tool selection, UI refresh, and persistence. Existing ink is untouched.
+`build.ps1` 的发布式流程包括源码快照、完整离屏回归、PyInstaller、构建目录/解压目录 `--smoke-ui`、包清单和收据。它会重建 `build/` 与 `dist/`，不是普通只读测试。
 
-## Input and window lifecycle
+当前工作树的 `.github/workflows/windows-ci.yml` 定义 Windows quick、full 和 frozen 三层；`requirements-ci.lock` 只锁定 CI 测试工具，`scripts/ci_frozen_smoke.py` 只生成未签名验证 ZIP 与 JSON。工作流权限为 `contents: read`，不读取 secrets、不发布、不签名。上传内容限定为 quick/full 测试 XML，以及 frozen 的 `unsigned-validation.zip` 和 `validation.json`，保留 7 天。
 
-Dragging the LOGO positions it and an attached, visible toolbar as one bounded
-rectangle: LOGO above in portrait mode, to the left in landscape mode. Detached
-toolbars are bounded separately; a collapsed toolbar does not move with the LOGO.
-Each oversized dimension anchors at the available area's left or top edge
-rather than flipping or overlapping; not every control will necessarily fit onscreen.
-The LOGO button clears its pressed state on drag activation and release; hover
-feedback and ordinary click-to-collapse/expand remain separate behaviours.
+工作流文件存在或本地脚本成功不等于线上通过；在对应提交的 GitHub Actions 实际运行前，不得把它写成发布证据。详细状态见 [开发状态](development-status.md)，测试分层见 [测试指南](testing.md)。
 
-Drawing mode captures input on the canvas. Mouse mode uses native Windows window
-styles for passthrough; Qt-only flags are not sufficient evidence of correct
-cross-process mouse and keyboard delivery. Native owner/Z-order management keeps
-floating tool windows above the canvas without hiding menus behind it.
+正式发布还需要明确源码提交、完整回归、冻结包验证、收据、签名描述文件、平台附件核对和匿名回下载验证。6.3.0 的历史完成证据不能自动覆盖当前工作树。
 
-F12 and the toolbar close action hide to the tray; they do not quit the process.
-The tray restores the interface or starts the exit/restart flow. Keep callbacks,
-timers, keyboard cleanup, and pending update threads consistent across those paths.
+## 增量维护规则
 
-Whiteboard pages are owned by the canvas. The page overview follows the page
-navigation rail, not the main toolbar. Boundary arrows remain clickable for hints;
-deleting a page requires confirmation, and deleting the only page leaves a blank page.
-
-## Persistence and updates
-
-The 6.0.0 source inventory recorded 46 top-level `collect_settings()` fields: the
-prior 41 plus the following additions, saved in `data/config.json` through the
-atomic settings writer. This is a historical inventory, not today's field count
-or a coverage result. The 6.2.0 release also persists infinite-whiteboard and
-custom-colour-scheme preferences, autosave interval, page-copy placement, timer
-volume and annotation-screen selection. Read `collect_settings()` and its matching
-loader for the current schema; teaching progress has its own parent-owned store.
-
-| Key | Missing/invalid value behaviour | Owner |
-| --- | --- | --- |
-| `notice_state` | Normalize to launch count 0 and empty last version as needed | Notice helper; panel starts the session |
-| `whiteboard_auto_pen` | `true` unless a valid boolean was saved | Panel preference; canvas transient return flag |
-| `pen_defaults_enabled` | `false` unless a valid boolean was saved | Panel application policy |
-| `pen_defaults` | Independent factory presets for missing/corrupt fields | Preset helper; panel persists edits |
-| `last_annotate_tool` | `PEN` unless `PEN`, `MARKER`, or `LASER` was saved | Panel; exact PEN style remains in `pen_style` |
-
-Legacy shared pen settings still migrate to live `pen_profiles`. New presets are
-not automatically captured from those profiles; with the default-off switch they
-do not overwrite them. Session dismissal and page-return arming are not serialized.
-
-
-Settings loading checks theme/current-tool types and bounds numeric eraser,
-highlighter, laser, and magnifier values before applying them. These fixes prevent
-the affected fields from aborting later valid preferences, including disabled
-update checks. This is not recovery of an unparseable JSON file or proof that a
-packaged update preserves every user file; that requires separate validation.
-
-Projects contain page data and embedded media. `persistence.py` currently uses
-schema version 1 with bounded sizes/counts and atomic JSON writes. Autosave may
-use gzip; compressed input also needs a decompressed-size bound. Runtime data
-belongs in `data/` and exports in `exports/`, never in release assets.
-
-Updates use background workers and GitHub release metadata. Stable/preview channel
-selection and automatic-check preferences are persisted. Download and installation
-require separate confirmation. ZIP validation and user-data preservation are not a
-substitute for publisher authentication; see [SECURITY](../SECURITY.md).
-
-## Release input boundary
-
-`release_artifact.source_snapshot()` includes root source/build files, recursive
-importable source packages (including `teaching/`) and every teaching data file in
-the spec inventory. It excludes user/generated trees, tests and documentation from
-the binary input hash, while publication still requires a clean tree and tracked
-inputs at the specified HEAD commit. Any included source/resource change requires
-a new build and receipt.
-
-For 6.2.0, stage, ZIP and extracted-package checks require the source root and
-byte-identical resources at exact `_internal/assets/tutorials/...` paths. Missing,
-extra or altered teaching resources fail; an image extension or directory prefix
-alone is never a privacy exception. `teaching/packaging.py` rejects unsupported
-files and linked/reparse/hard-linked resource entries. This inventory is not proof
-of catalog semantics, synthetic content or runtime lesson success. See
-[testing](testing.md), [release gates](releasing.md) and [security](../SECURITY.md).
-
-## Rules for incremental decomposition
-
-Extract one cohesive, testable responsibility at a time. Preserve serialized page
-formats and public helper behaviour. Add regression coverage before moving code.
-Keep Win32 window-owner/Z-order operations together until there is an explicit
-adapter with Windows acceptance coverage. Do not combine a feature fix with a
-large rewrite of `main.py`.
-
-Prefer pure geometry helpers, persistence/export adapters, and classroom utility
-widgets before moving canvas/control-panel orchestration. Every extraction retains
-the [offscreen suite and relevant desktop acceptance checks](testing.md).
+- 保持序列化格式、页面身份、撤销语义和公开帮助行为兼容；变更格式必须有版本和迁移。
+- 先为旧缺陷添加回归，再移动实现；提取后运行原模块与新模块的同层测试。
+- Win32 窗口层级、鼠标穿透、触控和 DPI 逻辑在有明确适配层与原生验收前保持聚合。
+- 诊断只记录有限类别、计数和白名单枚举，不把任意异常文本、路径或用户内容交给日志。
+- 发布包输入使用精确清单和来源审计，不能用文件扩展名或目录前缀代替信任判断。
+- 文档始终区分“已发布”“当前源码已实现”“测试已运行”和“计划中”四种状态。
