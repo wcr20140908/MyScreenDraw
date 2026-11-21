@@ -90,6 +90,30 @@ pynput 为 LGPL-3.0，与本项目的 GPL-3.0-or-later 兼容。
 
 ---
 
+### 2.6 可选 PP-OCRv5 识别运行时 / Optional OCR runtime
+
+安装 `requirements-ocr.lock` 后构建的包包含 RapidOCR、ONNX Runtime、NumPy、
+OpenCV headless、Pillow、OmegaConf、PyClipper、Shapely 及锁文件中的传递依赖。
+未安装 RapidOCR 的基线构建不启用此可选收集。模型需单独准备，程序不自动下载。
+
+可选包在 `_internal/ocr-licenses/` 保留各已锁定发行包的原始 LICENSE、NOTICE、
+COPYING 等文件，包括 ONNX Runtime 和 OpenCV 第三方声明、Shapely 的 GEOS 声明、
+NumPy 子组件声明。`ocr-license-manifest.json` 记录对应版本、相对路径、字节数和
+SHA256；缺少依赖、版本不匹配或没有许可文本时构建中止。该清单是文件收集证据，
+不代替完整发行合规审计。
+
+FlatBuffers 25.12.19 的 Python wheel 未附独立许可文件，收集器保留 ONNX Runtime
+随包 `ThirdPartyNotices.txt` 中明确标识 `google/flatbuffers` 的完整原始声明，并在
+清单中注明来源。模型准备目录另含 PaddleOCR 与 RapidOCR 原始许可证。
+
+Optional OCR builds preserve the installed distributions' original notices under
+`_internal/ocr-licenses/`, with versions and content hashes in the manifest. The
+FlatBuffers notice comes from ONNX Runtime's original third-party notices because
+the pinned Python wheel contains no standalone license file. Models and their
+notices are prepared separately. This inventory is not a complete release audit.
+
+---
+
 ## 3. 构建工具与打包运行组件
 
 ### 3.1 PyInstaller

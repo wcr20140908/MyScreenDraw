@@ -47,7 +47,7 @@ python scripts/setup_handwriting_ocr.py --target D:\MyScreenDraw-models\ppocrv5 
 
 首次中文图生成时无界面 Qt 没有加载字体，实际输入是方框，模型返回 no_text；显式加载本机字体后重新生成并识别成功。没有把方框测试当作中文识别通过，也没有修改识别结果。
 
-环境 `pip check` 通过。这里的置信度是模型输出，不是手写准确率；两个合成样本不能证明任意中文手写或真实课堂笔迹准确率。实际手写语料评估、冻结包携带可选依赖/模型的验收仍待完成。
+环境 `pip check` 通过。这里的置信度是模型输出，不是手写准确率；两个合成样本不能证明任意中文手写或真实课堂笔迹准确率。实际手写语料评估与完整发行验收仍待完成；后续可选运行时冻结验证见下节，模型仍由用户独立准备。
 
 ## 自动化验证
 
@@ -56,3 +56,36 @@ python scripts/setup_handwriting_ocr.py --target D:\MyScreenDraw-models\ppocrv5 
 包含其他界面/画布/ClassIsland功能在内的本轮组合回归为505项通过；不包含原生桌面操作或冻结包发布验收。
 
 后续补充了可选冻结规则：构建环境安装RapidOCR时才收集本地YAML配置、必要隐藏导入和RapidOCR/ONNX Runtime/NumPy发行元数据，未安装时不引入可选依赖。规则与教学资源/Qt来源组合81项通过。该结果是spec层检查，不能代替真实冻结EXE的离线推理或许可分发验收；模型仍独立准备。
+
+## 后续：实际主程序 EXE 与许可证收集
+
+2026-11-21在独立环境安装 `requirements.lock`、`requirements-build.lock`、`requirements-ocr.lock`，`pip check`通过。主程序Qt版本与锁文件保持一致：PyQt6/Qt 6.11.0。使用同一 `MyScreenDraw.spec` 构建真实主程序，产物仅在 `.git/codex-validation/`，没有调用会清理既有build/dist的发布脚本，也没有签名、修改版本或发布。
+
+新增检测入口 `--smoke-ocr`，在普通运行时路径、单实例预检、日志和输入钩子之前退出到独立探针。探针强制offscreen，只使用代码绘制的数字笔迹，无字体依赖、不读桌面、用户笔迹或设置。Python审计钩子拒绝socket连接/DNS/发送与urllib请求，尝试联网即使被后端吞掉也使检测失败。结果文件独占创建，不覆盖旧文件。
+
+最终 `scripts/ci_ocr_smoke.py` 在无外部Python环境变量、PATH仅System32及独立工作目录运行实际EXE：
+
+| 场景 | 进程退出码 | 结果 | 置信度 | 含引擎创建耗时 | 网络尝试 |
+| --- | ---: | --- | ---: | ---: | ---: |
+| 已验证PP-OCRv5包，合成数字笔迹 | 0 | `ok` / `123` | 0.99591 | 2.103秒 | 0 |
+| 模型目录不存在 | 1 | `invalid_bundle` / 无文本 | 无 | 0.039秒 | 0 |
+
+两次均确认 `frozen=true`、`qt_platform=offscreen`、RapidOCR3.10.0、ONNX Runtime1.32.0。另运行真实主程序 `--smoke-ui`，离屏构造启动通过。最初仅含三项元数据的旧规则已经能通过该合成推理；本轮没有把“可能缺动态导入”伪写为实际复现失败。新规则显式列出动态入口并补齐全部锁定依赖的元数据/声明。
+
+`ocr_packaging.py`从20个锁定可选发行包收集49份原始许可与第三方声明（共1318774字节），随包清单逐文件记录版本/字节数/SHA256。包含ONNX Runtime/OpenCV第三方声明、NumPy子组件、Shapely/GEOS等原始文件；FlatBuffers wheel没有独立文件时保留ONNX Runtime里明确标识 `google/flatbuffers` 的完整声明，并记录来源。版本不符、依赖或许可缺失直接阻止构建；冻结目录中49份文件均与源摘要一致。这是文件完整性验证，不是完整发行合规审计。
+
+复现需使用新输出目录，先按前文准备本地模型：
+
+```powershell
+python -m pip install -r requirements.lock -r requirements-build.lock -r requirements-ocr.lock
+python -m PyInstaller --distpath artifacts/ocr-check/portable --workpath artifacts/ocr-check/build MyScreenDraw.spec
+python scripts/ci_ocr_smoke.py --executable artifacts/ocr-check/portable/MyScreenDraw/MyScreenDraw.exe --bundle D:\MyScreenDraw-models\ppocrv5 --output artifacts/ocr-check/verification
+```
+
+模型未内置，也没有随包带上RapidOCR默认分类模型。用户仍需在模型设置里选择独立准备的目录；给旧EXE外部Python安装包不会改变旧EXE运行时。验证器不执行正式签名、发布、任意桌面操作或自动模型下载。
+
+## 模型设置弹窗遮挡修复
+
+模型设置曾只登记工具所有权，没有加入画布原生归属/心跳队列；识别进度和校正窗口同样遗漏。现由适配器在显示前登记到现有浮窗层级，结束时注销。目录选择改为同样受管理的Qt选择器，排在模型设置之上，关闭父设置同步关闭。
+
+白板/普通批注的原生归属与连续心跳顺序使用接口替身验证，相关OCR/生命周期/布局扩大回归198项及12子测试通过；构建规则与检测入口109项通过。未做实屏验收，未用这些合成结果宣称真实中文手写准确率。
