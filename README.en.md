@@ -4,7 +4,7 @@
 
 MyScreenDraw is an open-source annotation, whiteboard, and classroom toolkit for Windows classroom touch displays. It can draw over slides, browsers, and desktop applications, or switch to a multi-page whiteboard for board work, imported material, and lesson exports.
 
-The current stable release is **v6.3.0**, published on **October 29, 2026** on GitHub and GitCode. Both platforms provide the same Windows x64 portable ZIP, SHA-256 checksum, and Ed25519-signed update descriptor.
+Current version **v6.3.0** is the stable release, published on **October 29, 2026** on GitHub and GitCode. Both platforms provide the same Windows x64 portable ZIP, SHA-256 checksum, and Ed25519-signed update descriptor.
 
 ## Download and install
 
@@ -41,7 +41,9 @@ MyScreenDraw does not require an account and does not upload projects, board wor
 - `exports/`: default export output;
 - separately saved `.msd` / `.json` files: user projects.
 
-When update checks are enabled, a normal startup performs one asynchronous check immediately after settings load, then checks every 24 hours. Checks, release notes, and downloads use the selected GitHub or GitCode source. The service can see ordinary HTTPS network information such as the IP address, but the application does not include classroom content, rosters, or logs in the request. Download and installation each require confirmation and never happen silently.
+When update checks are enabled, a normal startup performs one asynchronous check immediately after settings load, then checks every 24 hours. Checks, release notes, and downloads use the selected GitHub or GitCode source; release metadata is requested from `api.github.com` or `api.gitcode.com`, respectively. The service can see ordinary HTTPS network information such as the IP address, but the application does not include classroom content, rosters, or logs in the request. Download and installation each require confirmation and never happen silently.
+
+Enabling “Start with Windows” writes or repairs the `MyScreenDraw` value under the current user's `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key. Disabling it removes that value; the app does not write to `HKLM`.
 
 **The v6.3.0 local files `data/events.jsonl` and `data/app.log` may contain names, filenames or paths, and exception text.** Unreleased source work is tightening diagnostic redaction, but it does not retroactively change the published v6.3.0 package or old log files. Treat old logs as sensitive: do not attach them directly to a public issue or distribute them with projects or rosters. See the [security policy](SECURITY.md).
 

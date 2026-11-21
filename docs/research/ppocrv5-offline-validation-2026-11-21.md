@@ -54,3 +54,5 @@ python scripts/setup_handwriting_ocr.py --target D:\MyScreenDraw-models\ppocrv5 
 模型准备29项测试通过，覆盖固定v5来源、大小与SHA256、损坏/路径/覆盖拒绝、失败回收。主程序流程测试覆盖选中墨迹渲染、人工校正、原墨迹保留、文字撤销/重做、页面/内容/选择/文档失效和密码边界复核。
 
 包含其他界面/画布/ClassIsland功能在内的本轮组合回归为505项通过；不包含原生桌面操作或冻结包发布验收。
+
+后续补充了可选冻结规则：构建环境安装RapidOCR时才收集本地YAML配置、必要隐藏导入和RapidOCR/ONNX Runtime/NumPy发行元数据，未安装时不引入可选依赖。规则与教学资源/Qt来源组合81项通过。该结果是spec层检查，不能代替真实冻结EXE的离线推理或许可分发验收；模型仍独立准备。

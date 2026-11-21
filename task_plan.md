@@ -1,6 +1,9 @@
 ﻿# 6.1.0 implementation and verification plan
 
 ## Objective / acceptance
+
+> 2026-11-21最新执行约束：禁止子代理、禁止实屏或桌面输入。下方6.1.0/6.3.0发布计划是历史记录；当前工作以末尾课堂工具批次及开发进度检查点为准。
+
 Preserve the complete requested scope. Keep extensive offscreen verification. Latest explicit user instruction (2026-10-06) now authorizes and requests extensive real-screen testing, superseding the earlier offscreen-only restriction. Real tests must use isolated synthetic data and operate only owned application windows. At most one child agent is active at a time. Never write credentials into tracked files or logs.
 
 ## Design / decisions
@@ -62,5 +65,8 @@ All implementation and local/public release phases are complete. Version 6.1.0 i
 - [已接入/扩大验证中] ClassIsland手动档案、实际schema兼容、轮周、自检和课间密码保护；上课/课前30秒/未知阶段放行。Windows私人侧文件DPAPI加密。
 - [已接入/扩大验证中] PP-OCRv5固定模型准备、断网真实推理、选中墨迹人工校正插入/撤销；原笔迹保留。冻结依赖分发仍待验收。
 - [明确不执行] 实屏、多屏/触控输入和子代理；后续只做静态与offscreen自动化验证。
-- [进行中] 全仓回归失败定位；功能组合505项、退出相关24项及12子测试通过。
+- [已完成限定离屏范围] 分批记录按ID核对4378项：4371通过、7项按离屏限制跳过，无未执行/未解决失败；不同源码检查点的记录不等于单次最终源码全仓全绿。设置升级390项另批通过。
+- [已修复/离屏验证] 橡皮整页快照卡顿、连续擦除撤销顺序、交错笔画重做、复制页丢背景和默认参数指纹漂移；组合525项及28子测试通过。
+- [已修复/离屏验证] 预览滚动条导致高频布局闪烁、删页提示忽略实际页名；按页面ID及文档代次绑定确认，相关组合126项及7子测试通过，额外边界/更新器36项通过。
+- [已修复/离屏验证] 软件冲突卡片跟随主题、长翻译按钮/复选框换行、自定义自动保存输入框滚动定位；最后相关178项及13子测试通过，75%至200%六档缩放及横竖布局通过。预览和换行控件回归已纳入快速CI选择器，未运行远端CI。
 - [本次执行] 补齐11月19—21日开发文档并独立提交；保留全部代码WIP、私有证据和密钥，不提交令牌，不发布、不移动6.3.0标签。
