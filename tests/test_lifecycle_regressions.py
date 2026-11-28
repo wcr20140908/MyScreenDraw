@@ -129,6 +129,19 @@ class QuitRegressionTests(unittest.TestCase):
         for name in ("page_rail", "toolbar_window", "logo_window", "canvas", "settings_panel"):
             getattr(manager.panel, name).hide.assert_called_once()
 
+    def test_quit_waits_for_cooperatively_cancelled_ocr_before_destroying_qt(self):
+        manager = self.manager()
+        manager.panel.prepare_optional_workers_shutdown.side_effect = [False, False, True]
+        retries = []
+        with patch("app_lifecycle.QTimer.singleShot", side_effect=lambda _delay, callback: retries.append(callback)):
+            manager._do_quit(False)
+            manager._do_quit(False)
+            self.assertEqual(manager.state, LifecycleState.QUITTING)
+            self.assertEqual(len(retries), 1)
+            manager.app.quit.assert_not_called()
+            retries.pop()()
+        manager.app.quit.assert_called_once()
+
     def test_restart_save_failure_never_starts_or_quits(self):
         manager = self.manager()
         manager.panel.project_path = "original.msd"

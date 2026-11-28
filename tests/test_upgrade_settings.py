@@ -4,7 +4,9 @@
 Run: python -m pytest tests/test_upgrade_settings.py -q
 No packaged app, desktop, listener, tray, telemetry, or update request is used.
 The icon-only UI migration and current screen identity are intentional exceptions
-when requiring nondefault values. Magnifier is not a persisted TOOL_STATE.
+when requiring nondefault values. Legacy software installation pins are discarded
+on startup; enabled process-name preferences still survive. Magnifier is not a
+persisted TOOL_STATE.
 
 Red-first audit, baseline 354df9a (2026-10-02): 20 failed, 232 passed.
 All failures are test_corrupt_single_field_does_not_abort_healthy_siblings:
@@ -36,7 +38,7 @@ import pytest
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-FIELDS = tuple("""infinite_whiteboard custom_color_schemes theme color_scheme pen_color pen_width pen_profiles pen_style calligraphy_angle
+FIELDS = tuple("""classisland ocr_bundle_dir handwriting software_guard software_guard_identities toolbar_layout infinite_whiteboard custom_color_schemes theme color_scheme pen_color pen_width pen_profiles pen_style calligraphy_angle
 pen_options eraser_type eraser_size marker_color marker_alpha_pct marker_width
 laser_color laser_width magnifier_zoom magnifier_size board_style smart_shapes
 smart_multitouch speed_width timer_mode timer_target panel_x panel_y panel_screen
@@ -79,6 +81,8 @@ def rig(tmp_path, monkeypatch, app):
     monkeypatch.setattr(main.ControlPanel, "check_for_updates", Mock())
     monkeypatch.setattr(main.urllib.request, "urlopen", Mock(side_effect=AssertionError("network forbidden")))
     monkeypatch.setattr(main, "set_canvas_passthrough", Mock())
+    from software_guard_integration import SoftwareGuardIntegration
+    monkeypatch.setattr(SoftwareGuardIntegration, "_start_if_needed", lambda self: None)
     before = set(QApplication.topLevelWidgets())
     quit_on_close = app.quitOnLastWindowClosed()
     pairs = []
@@ -126,6 +130,13 @@ def rich_settings(rig):
     from PyQt6.QtGui import QColor
     p, c = rig.fresh()
     baseline = p.collect_settings()
+    p.ocr_bundle_dir = str(rig.path.parent / "synthetic-ocr-models")
+    p.classisland.load_preferences({"preflight": False, "require_annotation": True, "require_settings": True})
+    # Exercise persistence without starting a monitor or granting real file identity.
+    from software_guard import TrustedProductIdentity
+    p.software_guard.value["continuous_seewo5"] = True
+    p.software_guard.identities = (TrustedProductIdentity("seewo_whiteboard5", "EasiNote.exe",
+        r"C:\SyntheticNeverInstalled", "EasiNote", "Synthetic vendor", ("5.0",), ("a" * 64,)),)
     p.set_color_scheme("slate_blue", persist=False)
     p.theme_name = "light"
     p.theme = p.theme_for("light", p.color_scheme)
@@ -145,6 +156,10 @@ def rich_settings(rig):
     p.timer_mode, p.timer_target = "UP", 137
     p.update_check_enabled, p.update_channel = False, "preview"
     p.update_source = "gitcode"
+    p.ocr_auto = True
+    p.ocr_output_mode = "replace"
+    p.ocr_pause_ms = 1900
+    p.ocr_download_source = "github"
     for i, style in enumerate(rig.main.PEN_STYLES):
         c.pen_profiles[style] = {"color": QColor.fromHsv(i * 23, 180, 190).name(),
                                  "width": i + 11, "speed_width": bool(i % 2)}
@@ -178,6 +193,10 @@ def rich_settings(rig):
     p.move(13, 17)
     p.logo_window.move(29, 31)
     p.set_ui_mode("icon", persist=False)
+    p.set_toolbar_layout({
+        "expanded": ["mode", "pen", "text", "settings", "close"],
+        "mouse": ["mode", "text"],
+    }, persist=False)
     p._sync_split_geometry()
     from pen_defaults import capture_current
     p.whiteboard_auto_pen = False
@@ -201,9 +220,39 @@ def rich_settings(rig):
     return settings
 
 
+def expected_after_startup(payload):
+    """Hand-checked migration contract; do not reuse the production loader."""
+    expected = copy.deepcopy(payload)
+    expected["software_guard_identities"] = {"version": 1, "identities": []}
+    return expected
+
+
+def test_legacy_collapsed_toolbar_profile_is_removed_on_load_and_save(rig):
+    import json
+
+    panel, _ = rig.load({
+        "toolbar_layout": {
+            "expanded": ["mode", "settings", "close"],
+            "collapsed": ["settings", "close"],
+            "mouse": ["mode", "close"],
+        }
+    })
+
+    assert set(panel.toolbar_button_layout) == {"expanded", "mouse"}
+    assert "collapsed" not in panel.collect_settings()["toolbar_layout"]
+    panel.toggle_toolbar_collapsed()
+    assert panel.toolbar_window.isHidden()
+    assert panel.logo_window.isVisible()
+
+    panel.save_settings()
+    stored = json.loads(rig.path.read_text(encoding="utf-8"))
+    assert set(stored["toolbar_layout"]) == {"expanded", "mouse"}
+    assert "collapsed" not in stored["toolbar_layout"]
+
+
 @pytest.mark.parametrize("field", FIELDS)
 def test_every_collected_field_survives_fresh_start(rig, field):
-    expected = rich_settings(rig)
+    expected = expected_after_startup(rich_settings(rig))
     p, _ = rig.load()
     assert p.collect_settings()[field] == expected[field]
 
@@ -298,7 +347,7 @@ def test_beta7_shared_pen_migrates_to_independent_profiles(rig, speed):
 def test_corrupt_single_field_does_not_abort_healthy_siblings(rig, field, bad):
     payload = rich_settings(rig)
     payload["drawing_mode"] = True
-    expected = copy.deepcopy(payload)
+    expected = expected_after_startup(payload)
     payload[field] = copy.deepcopy(bad)
     # Profile maps accept arbitrary keys and ignore them; malformed containers
     # exercise their defensive path instead.

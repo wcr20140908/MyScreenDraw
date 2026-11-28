@@ -24,7 +24,8 @@ def test_settings_labels_hints_and_fields_share_font_and_text_color(rig, theme_n
     for label in panel.settings_panel.findChildren(QLabel):
         if label.objectName().startswith('releaseNotice'):
             continue
-        assert label.font().pixelSize() == combo.font().pixelSize(), (label.text(), label.font().pixelSize())
+        expected_size = 16 if label.objectName() == 'SettingsPageTitle' else combo.font().pixelSize()
+        assert label.font().pixelSize() == expected_size, (label.text(), label.font().pixelSize())
         assert label.palette().color(QPalette.ColorGroup.Active, QPalette.ColorRole.WindowText) == QColor(panel.theme['text']), label.text()
     for checkbox in content.findChildren(QCheckBox):
         assert checkbox.font().pixelSize() == combo.font().pixelSize()
@@ -42,3 +43,25 @@ def test_document_help_is_brief_and_uses_shared_hint_role(rig):
         assert label.objectName() == 'SettingsHint'
         assert label.wordWrap()
         assert len(label.text()) < 45
+
+
+def test_software_cards_follow_theme_changes_without_editing_switches(rig):
+    panel, _ = rig.fresh()
+    panel.open_settings_panel()
+    widget = panel.software_guard.widget
+    widget.set_value({"enabled": {"seewo_whiteboard5": True}, "continuous_seewo5": True})
+    expected = widget.value()
+    edits = []
+    widget.changed.connect(edits.append)
+    for scheme, theme_name in (("classic", "light"), ("warm_indigo", "dark"),
+                               ("warm_indigo", "light"), ("classic", "dark")):
+        panel.theme_name = theme_name
+        panel.color_scheme = scheme
+        panel.theme = panel.theme_for(theme_name, scheme, panel.custom_color_schemes)
+        panel.apply_theme()
+        QTest.qWait(5)
+        for label in widget.findChildren(QLabel):
+            assert label.palette().color(QPalette.ColorRole.WindowText) == QColor(panel.theme["text"])
+            assert label.font().pixelSize() == 12
+        assert widget.value() == expected
+        assert edits == []

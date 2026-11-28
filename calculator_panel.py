@@ -80,6 +80,7 @@ class CalculatorPanel(QWidget):
     """Five-mode calculator content embedded in the existing tool window."""
 
     submitted = pyqtSignal(str, str, str)  # mode, input, result
+    expression_edited = pyqtSignal(str, str)  # user input, refreshed preview
     mode_changed = pyqtSignal(str)
     angle_changed = pyqtSignal(str)
     history_recalled = pyqtSignal(str)
@@ -149,6 +150,7 @@ class CalculatorPanel(QWidget):
         self.expression_edit.setAlignment(Qt.AlignmentFlag.AlignRight)
         self.expression_edit.setMinimumHeight(self.touch_button_size)
         self.expression_edit.textChanged.connect(self._expression_changed)
+        self.expression_edit.textEdited.connect(self._expression_edited)
         self.expression_edit.returnPressed.connect(self.commit_expression)
         expression_layout.addWidget(self.expression_edit)
         preview_row = QHBoxLayout()
@@ -451,6 +453,12 @@ class CalculatorPanel(QWidget):
         finally:
             self._syncing_expression = False
         self._expression_changed(self.expression_edit.text())
+
+    def _expression_edited(self, text: str) -> None:
+        # QLineEdit emits textEdited before textChanged for typing and insert().
+        # Publish user edits only after their own preview has been calculated.
+        self._expression_changed(text)
+        self.expression_edited.emit(text, self.preview_label.text())
 
     def _expression_changed(self, text: str) -> None:
         if 'ans' not in text.lower():

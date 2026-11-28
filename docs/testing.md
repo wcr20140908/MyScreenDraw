@@ -2,6 +2,8 @@
 
 本文区分源码逻辑、Qt 离屏回归、真实 Windows 输入、冻结便携包和公开发布附件。任何一层通过都不能自动代表其他层通过。
 
+2026-11-28 的最终 6.4.0 候选完成 244 文件离屏回归：**5,407 项测试、3,814 项子测试通过，26 跳过，0 失败、0 错误**。详情与证据见[最终收尾记录](release-closeout-6.4.0-2026-11-28.md)。本轮文档更新没有重新运行产品回归。
+
 已发布 v6.3.0 的固定结果见 [6.3.0 构建与离屏验收记录](release-validation-6.3.0.md)。本页描述当前工作树的测试方法，不把历史通过数当作当前提交结果。
 
 ## 证据层级
@@ -20,34 +22,41 @@
 离屏测试必须在启动 Python 前同时设置：
 
 - `QT_QPA_PLATFORM=offscreen`：阻止全屏 Qt 窗口占用真实桌面；
-- `PYNPUT_BACKEND=dummy`：阻止无桌面/CI 环境初始化真实全局键盘后端。
+- `PYNPUT_BACKEND=dummy`：阻止无桌面/CI 环境初始化真实全局键盘后端；
+- `MYSCREENDRAW_NO_KEYBOARD=1`：禁用应用启动系统屏幕键盘。
 
-当前工作曾因未正确设置 `PYNPUT_BACKEND` 出现 **82 个 setup error**。这些错误发生在测试环境初始化，不是 82 个产品断言失败；完整回归必须在修正环境后重新运行，不能把该次结果记为产品失败或通过。
+旧检查点曾因未设置 dummy 后端出现 82 个 setup error；该历史环境失败保留在进度记录，后续最终运行已完成，不能继续写成“正在运行到 40%”。
+
+以下是避免原生桌面测试的通用命令。它额外排除 `test_window_stacking.py`，与最终收尾的逐文件驱动不是同一命令：最终驱动收集了这个文件并明确跳过 19 个原生窗口层级用例。三份真实触控文件均未运行；另有 4 个真实键盘、3 个托盘用例跳过，共 26 项。记录结果时同时写出排除文件与跳过用例。
 
 PowerShell 示例：
 
 ```powershell
 $oldQt = $env:QT_QPA_PLATFORM
 $oldPynput = $env:PYNPUT_BACKEND
+$oldKeyboard = $env:MYSCREENDRAW_NO_KEYBOARD
 try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     $env:PYNPUT_BACKEND = 'dummy'
+    $env:MYSCREENDRAW_NO_KEYBOARD = '1'
     python -m pytest -q -rs `
         --ignore=tests/test_touch_injection.py `
         --ignore=tests/test_multitouch_injection.py `
-        --ignore=tests/test_multitouch.py
+        --ignore=tests/test_multitouch.py `
+        --ignore=tests/test_window_stacking.py
     if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
 } finally {
     $env:QT_QPA_PLATFORM = $oldQt
     $env:PYNPUT_BACKEND = $oldPynput
+    $env:MYSCREENDRAW_NO_KEYBOARD = $oldKeyboard
 }
 ```
 
-`tests/conftest.py` 在 offscreen 模式下把配置、名单、自动保存、导出和日志重定向到仓库外的临时目录，并在会话结束时清理 Qt 窗口。该 fixture 不会为原生实屏脚本自动提供授权或隔离。
+`tests/conftest.py` 在 offscreen 模式下把配置、名单、自动保存、导出和日志重定向到仓库外的临时目录，并在用例后及会话结束时清理 Qt 窗口、定时器和后台工作。该 fixture 不会为原生实屏脚本自动提供授权或隔离。
 
 ## 针对性回归
 
-先运行与改动直接相关的最小集合，再运行完整离屏套件。当前 #21/#20 工作的主要测试文件包括：
+先运行与改动直接相关的最小集合，再运行完整离屏套件。6.4.0 相关测试文件包括：
 
 | 领域 | 测试 |
 | --- | --- |
@@ -57,13 +66,22 @@ try {
 | Qt/DLL/翻译来源门禁 | `tests/test_build_dependencies.py`、`tests/test_qt_packaging_policy.py` |
 | 固定归档器 | `tests/test_portable_archive.py` |
 | 工具栏配置、布局与弹窗 | `tests/test_toolbar_layout_profiles.py`、`tests/test_centered_popups.py` |
-| 键盘会话回归 | `tests/test_keyboard_sessions.py` |
+| 键盘与弹窗 | `tests/test_keyboard_sessions.py`、`tests/test_touch_keyboard.py`、`tests/test_popup_drag.py` |
+| PPT 会话、文档与界面 | `tests/test_ppt_session.py`、`tests/test_ppt_document.py`、`tests/test_ppt_integration.py`、`tests/test_ppt_ui.py` |
+| 设置导航 | `tests/test_settings_navigation.py`、`tests/test_settings_typography.py` |
+| 背景与手掌擦除 | `tests/test_board_backgrounds.py`、`tests/test_board_background_integration.py`、`tests/test_palm_eraser.py` |
+| ClassIsland 捕获与课表 | `tests/test_classisland_capture.py`、`tests/test_classisland_schedule.py`、`tests/test_classisland_integration.py` |
+| OCR 组件与工作流 | `tests/test_handwriting_components.py`、`tests/test_handwriting_component_ipc.py`、`tests/test_handwriting_optional_workflow.py` |
+| 进程控制 | `tests/test_software_guard.py`、`tests/test_software_guard_integration.py` |
+| 教学操作与遮挡 | `tests/test_teaching_features.py`、`tests/test_teaching_calculator_input.py`、`tests/test_teaching_ocr_occlusion.py` |
+| 自检退出与 fixture 清理 | `tests/test_build_smoke.py`、`tests/test_offscreen_fixture_lifecycle.py` |
 
 示例：
 
 ```powershell
 $env:QT_QPA_PLATFORM = 'offscreen'
 $env:PYNPUT_BACKEND = 'dummy'
+$env:MYSCREENDRAW_NO_KEYBOARD = '1'
 python -m pytest -q `
     tests/test_persistence_health.py `
     tests/test_diagnostic_privacy.py `
@@ -128,27 +146,13 @@ python -m pytest -q `
 
 ## 构建与冻结包
 
-`build.ps1` 是发布式本地流程，会：
+`build.ps1` 是有写入和清理动作的正式构建流程：校验版本后先清理 `build/`、`dist/`，记录源码快照，再运行测试、PyInstaller、原 EXE/解压 EXE 启动、包清单与哈希验证，最后生成 ZIP、校验和与收据。脚本 pytest 阶段只排除三份触控文件，不包含上述通用命令对原生层级文件的额外排除。详见[发布指南](releasing.md)。
 
-1. 校验版本并生成源码快照；
-2. 运行完整离屏回归；
-3. 清理并重建 `build/`、`dist/`；
-4. 执行 PyInstaller；
-5. 对构建目录和解压目录运行 `MyScreenDraw.exe --smoke-ui`；
-6. 核对清单、版本、哈希和收据；
-7. 生成便携 ZIP 与校验文件。
+`--smoke-ui` 本身不强制离屏；`build.ps1` 和 `scripts/ci_frozen_smoke.py` 的包装器设置环境后才运行它。自检证明生产窗口及运行依赖能构造并正常清理退出，不执行完整课堂交互。当前回归还检查成功前没有遗留 Qt 顶层窗口；历史成功日志后的异常退出不能仅凭“已打印成功”认定通过。
 
-`--smoke-ui` 强制 Qt offscreen、禁用软键盘，只证明生产窗口和运行依赖可以构造并正常退出；它不执行完整课堂交互。
+最终本地候选使用独立验证目录构建，主程序 ZIP 为 43,949,945 字节。原包和解压包启动、精确资源/隐私检查、确定性 ZIP 及解压核对通过；源码和解压 EXE 分别连续启动退出 30 次通过。构建源码与最终被测源码一致，哈希和原始证据位置见[收尾记录](release-closeout-6.4.0-2026-11-28.md)。
 
-2026-11-14 的当前 WIP 已完成独立 PyInstaller 构建和原冻结 EXE 的 `--smoke-ui`。随后，本地 CI 同款冻结验证也成功完成：
-
-- 两次固定 ZIP 字节一致，`deterministic_zip=true`；
-- ZIP 验收和解压内容核对通过；
-- 原冻结 EXE 与解压后 EXE 的启动检查均通过，`frozen_startup=true`、`extracted_startup=true`；
-- 未签名 ZIP 为 **42,657,631 bytes**，SHA-256 为 `d9f963ed78f554879d000657040e59d7bb501c129bedb7a4b73ad65b9d3fe105`；
-- `validation.json` 明确记录 `ci_validation_only=true`。
-
-这组结果只证明当前本地固定归档、ZIP 校验、解压核对和离屏启动路径，不是正式发布、发行收据、在线 CI 结果或完整业务验收。使用 dummy backend 的全仓回归仍在后台运行，本快照约完成 40%，尚无最终结论，因此不能声称当前工作树“全量通过”“发行冻结包已完成完整业务验收”或“可发布”。完整状态见 [开发状态](development-status.md)。
+这不是正式发行收据，也不是线上 CI 或最终 EXE 整套实屏验收。历史 6.4.0 实屏、教学修复和首次退出异常分别保存在各自报告中，最终候选没有抹去它们。
 
 ## CI 分层
 
@@ -162,7 +166,7 @@ python -m pytest -q `
 
 quick/full 各上传测试 XML；frozen 调用 `scripts/ci_frozen_smoke.py`，只上传 `unsigned-validation.zip` 和 `validation.json`。所有产物保留 7 天。未签名 ZIP 会做固定归档重复性、归档校验、解压核对和解压后 `--smoke-ui`，但其 `ci_validation_only` 标记明确表示它不是 Release 资产或发行验收收据。
 
-工作流文件被提交不等于已在线执行成功；只有 GitHub Actions 对对应提交的结果和日志才能作为 CI 证据。
+CI 的 full 命令直接运行 pytest，私有最终回归按文件隔离并明确记录原生跳过；两者不能混作同一运行。工作流文件被提交不等于已在线执行成功；只有 GitHub Actions 对对应提交的结果和日志才能作为 CI 证据。
 
 ## 发布验收
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""All 48 chapters share a private process, real controls and restored parent work."""
+"""All 54 chapters share a private process, real controls and restored parent work."""
 from test_teaching_export_process import (
     BRIDGE as EXPORT_BRIDGE, CHAPTERS as EXPORT_CHAPTERS,
     parent_coordinator, practice_request, run_course_process,
@@ -10,6 +10,7 @@ CHAPTERS = EXPORT_CHAPTERS + (
     'c12.calculator', 'c12.scientific_calculator', 'c12.roster', 'c12.timer',
     'c12.magnifier', 'c12.spotlight',
     'c13.layout_theme', 'c13.monitor_audio', 'c13.lifecycle', 'c13.system',
+    'c14.ppt_ink', 'c14.ppt_pages', 'c14.background', 'c14.ocr', 'c14.classisland', 'c14.profiles',
 )
 BRIDGE = EXPORT_BRIDGE.replace('chapters = ' + repr(EXPORT_CHAPTERS), 'chapters = ' + repr(CHAPTERS))
 BRIDGE = BRIDGE.replace("    if engine.phase == 'paused' and current is not None and current.id == 'pause':", """
@@ -163,9 +164,24 @@ BRIDGE = BRIDGE.replace("        elif chapter.startswith('c10.'):", r"""        
         elif chapter.startswith('c10.'):""")
 
 
+BRIDGE = BRIDGE.replace("        elif chapter == 'c11.instruments':", r"""        elif chapter.startswith('c14.'):
+            from test_teaching_features import drive_step
+            key = (chapter, name, engine.step_epoch)
+            if key != getattr(self, '_feature_driver_key', None):
+                self._feature_driver_key = key
+                output = self.request.paths.data_dir / 'class-profiles.json'
+                self.module.QFileDialog.getSaveFileName = lambda *a, **k: (str(output), 'JSON')
+                self.module.QFileDialog.getOpenFileName = lambda *a, **k: (str(output), 'JSON')
+                self.module.QMessageBox.question = lambda *a, **k: self.module.QMessageBox.StandardButton.Yes
+                drive_step(self, None)
+        elif chapter == 'c11.instruments':""")
+BRIDGE = BRIDGE.replace('sys.path.insert(0, str(app_dir));',
+                       "sys.path.insert(0, str(app_dir / 'tests')); sys.path.insert(0, str(app_dir));", 1)
+
+
 def test_all_courses_one_process_restores_parent_and_cleans_private_files(parent_coordinator, tmp_path, monkeypatch):
     proof = run_course_process(parent_coordinator, tmp_path, monkeypatch,
-        chapters=CHAPTERS, bridge_source=BRIDGE, expected_steps=411)
+        chapters=CHAPTERS, bridge_source=BRIDGE, expected_steps=454)
     assert proof['c13_paused'] and proof['c13_resumed']
     assert proof['c12_basic_result'] == '5'
     assert proof['c12_scientific_angle'] == 'deg'

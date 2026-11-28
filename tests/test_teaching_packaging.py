@@ -42,6 +42,8 @@ def collector():
 def spec_runner(tmp_path, monkeypatch):
     """Exercise the real spec's emitted arguments without doing any build work."""
     calls = []
+    monkeypatch.setattr('ocr_packaging.collect_optional_ocr_payload',
+                        lambda *args, **kwargs: ([], []))
     hooks = ModuleType('PyInstaller.utils.hooks')
     hooks.collect_submodules = lambda name: ['pynput.dummy']
     monkeypatch.setitem(sys.modules, 'PyInstaller', ModuleType('PyInstaller'))
@@ -75,6 +77,10 @@ def spec_runner(tmp_path, monkeypatch):
         if helper.is_file():
             (package / 'packaging.py').write_text(helper.read_text(encoding='utf-8'),
                                                 encoding='utf-8')
+        policy = ROOT / 'packaging_policy.py'
+        if policy.is_file():
+            (root / 'packaging_policy.py').write_text(policy.read_text(encoding='utf-8'),
+                                                     encoding='utf-8')
         namespace = runpy.run_path(str(spec_path), init_globals={
             'SPEC': str(spec_path), 'SPECPATH': str(root),
             'Analysis': analysis_target, 'PYZ': target('PYZ'),
@@ -157,9 +163,109 @@ def test_spec_preserves_icu_path_and_restores_environment(
             run(source_root, analysis_target=analysis)
     expected = previous_path
     if os.name == 'nt':
-        expected = str(source_root / 'Windows' / 'System32') + os.pathsep + (previous_path or '')
+        expected = str(source_root / 'Windows' / 'System32')
     assert observed == [expected]
     assert os.environ.get('PATH') == previous_path
+
+
+def test_spec_rejects_binary_resolved_from_untrusted_inherited_path(source_root, spec_runner):
+    foreign = source_root / 'foreign-tools' / 'foreign-helper.dll'
+    foreign.parent.mkdir()
+    foreign.write_bytes(b'foreign binary')
+
+    def analysis(*args, **kwargs):
+        return SimpleNamespace(
+            pure=[], scripts=[], datas=kwargs['datas'],
+            binaries=[('foreign-helper.dll', str(foreign), 'BINARY')],
+        )
+
+    run, _ = spec_runner
+    with pytest.warns(RuntimeWarning, match='teaching.*unavailable'):
+        with pytest.raises(ValueError, match='untrusted binary source'):
+            run(source_root, analysis_target=analysis)
+
+
+def test_spec_prunes_only_unsupported_qt_payload(source_root, spec_runner):
+    source = sys.executable
+    from PyQt6.QtCore import QLibraryInfo
+    qt_root = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.PrefixPath))
+    python_dlls = Path(sys.base_prefix) / 'DLLs'
+    kept_binaries = {
+        '_ssl.pyd', 'libcrypto-3.dll', 'libssl-3.dll',
+        '_cffi_backend.cp311-win_amd64.pyd',
+        'cryptography\\hazmat\\bindings\\_rust.pyd',
+        'PyQt6\\Qt6\\bin\\opengl32sw.dll',
+        'PyQt6\\Qt6\\bin\\Qt6Network.dll',
+        'PyQt6\\Qt6\\bin\\Qt6Pdf.dll',
+        'PyQt6\\Qt6\\bin\\Qt6Svg.dll',
+        'PyQt6\\Qt6\\plugins\\platforms\\qwindows.dll',
+        'PyQt6\\Qt6\\plugins\\platforms\\qoffscreen.dll',
+        'PyQt6\\Qt6\\plugins\\tls\\qcertonlybackend.dll',
+        'PyQt6\\Qt6\\plugins\\tls\\qschannelbackend.dll',
+    }
+    removed_binaries = {
+        'libcrypto-3-x64.dll', 'libssl-3-x64.dll',
+        'api-ms-win-core-file-l1-1-0.dll',
+        'ext-ms-win-ntuser-window-l1-1-0.dll',
+        'PyQt6\\Qt6\\plugins\\platforms\\qminimal.dll',
+        'PyQt6\\Qt6\\plugins\\tls\\qopensslbackend.dll',
+    }
+    supported = {'zh_CN', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja'}
+    translation_prefix = 'PyQt6\\Qt6\\translations\\'
+    captured = []
+
+    def analysis(*args, **kwargs):
+        binaries = []
+        for name in sorted(kept_binaries | removed_binaries):
+            binary_source = source
+            if name in {'_ssl.pyd', 'libcrypto-3.dll', 'libssl-3.dll'}:
+                binary_source = python_dlls / name
+            if name.startswith('PyQt6\\Qt6\\'):
+                binary_source = qt_root / name.removeprefix('PyQt6\\Qt6\\').replace('\\', '/')
+            binaries.append((name, str(binary_source), 'BINARY'))
+        result = SimpleNamespace(
+            pure=[], scripts=[],
+            binaries=binaries,
+            datas=list(kwargs['datas']) + [
+                (translation_prefix + f'qtbase_{language}.qm', str(qt_root / 'translations' / f'qtbase_{language}.qm'), 'DATA')
+                for language in sorted(supported | {'it', 'pt_BR'})
+            ] + [
+                (translation_prefix + 'qt_fr.qm', source, 'DATA'),
+                (translation_prefix + 'qt_help_fr.qm', source, 'DATA'),
+            ],
+        )
+        captured.append(result)
+        return result
+
+    run, _ = spec_runner
+    with pytest.warns(RuntimeWarning, match='teaching.*unavailable'):
+        run(source_root, analysis_target=analysis)
+    binaries = {entry[0] for entry in captured[0].binaries}
+    assert kept_binaries <= binaries
+    assert binaries.isdisjoint(removed_binaries)
+    translations = {
+        entry[0].removeprefix(translation_prefix)
+        for entry in captured[0].datas
+        if entry[0].startswith(translation_prefix)
+    }
+    assert translations == {f'qtbase_{language}.qm' for language in supported}
+
+
+@pytest.mark.parametrize('name', ['_ssl.pyd', 'libcrypto-3.dll', 'libssl-3.dll'])
+def test_spec_rejects_python_security_runtime_from_wrong_subdirectory(
+        source_root, spec_runner, name):
+    wrong_source = Path(sys.base_prefix) / 'Lib' / 'site-packages' / name
+
+    def analysis(*args, **kwargs):
+        return SimpleNamespace(
+            pure=[], scripts=[], datas=kwargs['datas'],
+            binaries=[(name, str(wrong_source), 'BINARY')],
+        )
+
+    run, _ = spec_runner
+    with pytest.warns(RuntimeWarning, match='teaching.*unavailable'):
+        with pytest.raises(ValueError, match='unexpected Python security runtime source'):
+            run(source_root, analysis_target=analysis)
 
 
 @pytest.mark.parametrize('assets_exists', [False, True])
@@ -373,3 +479,24 @@ def test_real_symlinks_are_never_followed(collector, source_root, tmp_path, targ
         raise
     with pytest.raises(ValueError, match='link'):
         collector(source_root)
+
+
+
+def test_spec_carries_reference_icons_when_process_control_module_is_present(source_root, spec_runner):
+    (source_root / "software_guard_icons.py").write_text("", encoding="utf-8")
+    icons = source_root / "assets/software_guard"
+    icons.mkdir(parents=True)
+    (icons / "easinote.png").write_bytes(b"synthetic resource boundary")
+    run, _ = spec_runner
+    with pytest.warns(RuntimeWarning, match="teaching.*unavailable"):
+        _, calls = run(source_root)
+    assert any(Path(source) == icons and destination == "assets/software_guard"
+               for source, destination in calls[0][2]["datas"])
+
+
+def test_spec_rejects_missing_icons_for_present_process_control_module(source_root, spec_runner):
+    (source_root / "software_guard_icons.py").write_text("", encoding="utf-8")
+    run, _ = spec_runner
+    with pytest.warns(RuntimeWarning, match="teaching.*unavailable"):
+        with pytest.raises(ValueError, match="software icons"):
+            run(source_root)

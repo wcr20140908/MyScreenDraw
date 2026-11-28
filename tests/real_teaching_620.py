@@ -18,6 +18,8 @@ All lesson operations use Windows mouse/keyboard/wheel/drag input. Geometry and
 assertions read Qt/host objects; no business calls, QTest, sendEvent, .click(),
 setValue(), direct result emission or dialog-result substitution advance lessons.
 C13 system/tray/update/autostart are information lessons, never actual OS changes.
+Static self-check covers C01-C13 and reports later courses as uncovered.
+--all refuses to run if any current catalog chapter lacks a native implementation.
 The c05.roam chapter uses native pan, wheel zoom and real Fit/Home controls.
 Screenshots are PRIVATE composed screen captures (CAPTUREBLT); never publish them.
 Physical Escape aborts. Do not use the desktop while a native chapter is running.
@@ -70,6 +72,12 @@ def catalog_rows():
         for chapter in course['chapters']:
             result[chapter['id']] = chapter
     return result
+
+
+def scoped_catalog_rows(rows):
+    """Keep the driver's explicit course scope without hiding new chapters in it."""
+    return {chapter: record for chapter, record in rows.items()
+            if chapter.split('.', 1)[0] in SUPPORTED}
 
 
 def classify(chapter, step):
@@ -1328,8 +1336,10 @@ def calibrate_input_cleanup():
 
 def self_check(rows):
     """Static coverage + negative calibration. Never imports main/Qt or Win32."""
+    scoped = scoped_catalog_rows(rows)
+    uncovered = {chapter: record for chapter, record in rows.items() if chapter not in scoped}
     count=0
-    for chapter,record in rows.items():
+    for chapter,record in scoped.items():
         for step in record['steps']:
             classify(chapter,step); count+=1
     try: classify('c05.future_unimplemented',{'id':'pan','target':'canvas.ink'})
@@ -1347,7 +1357,10 @@ def self_check(rows):
                    and node.func.attr in ('mouse_event','keybd_event') for node in ast.walk(supervisor)), 'supervisor must never send blanket UPs'
     cleanup_cases = calibrate_input_cleanup()
     assert 'main' not in sys.modules and 'PyQt6.QtWidgets' not in sys.modules
-    print(f'STATIC ONLY: {len(rows)} chapters / {count} catalog steps classified; syntax, negative calibration and {cleanup_cases} fake-Win32 cleanup checks passed.')
+    print(f'STATIC ONLY: {len(scoped)} chapters / {count} catalog steps classified within C01-C13; syntax, negative calibration and {cleanup_cases} fake-Win32 cleanup checks passed.')
+    if uncovered:
+        uncovered_steps = sum(len(record['steps']) for record in uncovered.values())
+        print(f'UNCOVERED: {len(uncovered)} chapters / {uncovered_steps} catalog steps outside C01-C13: ' + ', '.join(uncovered))
     print('No native chapter, screenshot, or business acceptance has been run.')
     return 0
 

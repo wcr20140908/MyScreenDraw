@@ -137,8 +137,35 @@ class ReleaseArtifactTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'empty|required'):
                     artifact.validate_release_zip(self.zip, self.version)
 
+    def test_security_and_headless_runtimes_are_release_requirements(self):
+        required = set(artifact.REQUIRED_FILES)
+        self.assertIn('_internal/PyQt6/Qt6/plugins/platforms/qoffscreen.dll', required)
+        self.assertIn('_internal/PyQt6/Qt6/bin/opengl32sw.dll', required)
+        self.assertIn('_internal/PyQt6/Qt6/bin/Qt6Network.dll', required)
+        self.assertIn('_internal/_ssl.pyd', required)
+        self.assertIn('_internal/libcrypto-3.dll', required)
+        self.assertIn('_internal/libssl-3.dll', required)
+        self.assertIn('_internal/cryptography/hazmat/bindings/_rust.pyd', required)
+        self.assertIn('_internal/_cffi_backend.cp311-win_amd64.pyd', required)
+
+    def test_forbidden_portable_binaries_are_rejected(self):
+        forbidden = (
+            '_internal/api-ms-win-core-file-l1-1-0.dll',
+            '_internal/ext-ms-win-ntuser-window-l1-1-0.dll',
+            '_internal/libcrypto-3-x64.dll',
+            '_internal/libssl-3-x64.dll',
+            '_internal/PyQt6/Qt6/plugins/platforms/qminimal.dll',
+            '_internal/PyQt6/Qt6/plugins/tls/qopensslbackend.dll',
+        )
+        for name in forbidden:
+            with self.subTest(name=name):
+                self.write_zip(extras={name: b'forbidden dependency'})
+                with self.assertRaisesRegex(ValueError, 'forbidden portable binary'):
+                    artifact.validate_release_zip(self.zip, self.version)
+
     def test_unsafe_duplicate_private_and_receipt_members_are_rejected(self):
         for name in ('../outside', '/absolute', 'data/config.json', 'exports/a.txt',
+                     'ppt-ink/index.json', '_internal/PPT-INK/pages/301.json',
                      'CON.txt', 'trailing./file', 'MYSCREENDRAW.EXE', 'build/receipt.json',
                      'source.py', '_internal/../bad', '_internal\\..\\alias.dll'):
             with self.subTest(name=name):

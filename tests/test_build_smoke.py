@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
+import textwrap
 
 import pytest
 
@@ -83,3 +85,43 @@ Write-Output 'HEADLESS_SMOKE_GUARD_OK'
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "HEADLESS_SMOKE_GUARD_OK" in result.stdout
+
+
+def test_ui_smoke_disposes_windows_before_interpreter_shutdown(tmp_path):
+    """The real smoke branch must release Qt even while Python references remain."""
+    entry = tmp_path / "main.py"
+    shutil.copy2(ROOT / "main.py", entry)
+    runner = tmp_path / "check_smoke.py"
+    runner.write_text(textwrap.dedent('''\
+        import sys
+        from pathlib import Path
+        from PyQt6 import sip
+        from PyQt6.QtWidgets import QApplication
+
+        entry = Path(__file__).with_name("main.py")
+        sys.argv = [str(entry), "--smoke-ui"]
+        namespace = {"__name__": "__main__", "__file__": str(entry)}
+        try:
+            exec(compile(entry.read_text(encoding="utf-8-sig"), str(entry), "exec"), namespace)
+        except SystemExit as exc:
+            assert exc.code == 0, exc.code
+        else:
+            raise AssertionError("Smoke did not exit")
+        app = QApplication.instance()
+        remaining = [type(window).__name__ for window in app.topLevelWidgets()]
+        print("SMOKE_REMAINING_WINDOWS", remaining, flush=True)
+        assert not remaining, "Smoke left Qt windows for interpreter destruction"
+        assert sip.isdeleted(namespace["pnl"])
+        assert sip.isdeleted(namespace["cvs"])
+        print("SMOKE_WINDOWS_DISPOSED", flush=True)
+        '''), encoding="utf-8")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYNPUT_BACKEND="dummy",
+               MYSCREENDRAW_NO_KEYBOARD="1", PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    result = subprocess.run(
+        [sys.executable, "-X", "faulthandler", str(runner)], cwd=tmp_path, env=env,
+        capture_output=True, text=True, encoding="utf-8", timeout=40,
+        **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "SMOKE_WINDOWS_DISPOSED" in result.stdout

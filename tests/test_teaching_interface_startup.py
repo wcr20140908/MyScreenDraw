@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def final_chapters():
     catalog, _ = application_catalog(None, ROOT)
-    return tuple(chapter.id for course in catalog.courses for chapter in course.chapters)[-3:]
+    return tuple(chapter.id for course in catalog.courses if course.id == 'c13'
+                 for chapter in course.chapters)[-3:]
 
 
 @pytest.fixture
@@ -101,7 +102,7 @@ def click_next(host):
 
 
 @pytest.mark.parametrize('interface_child', final_chapters(), indirect=True)
-def test_catalog_final_three_start_and_finish_in_private_host(interface_child):
+def test_interface_final_three_start_and_finish_in_private_host(interface_child):
     child, peer = interface_child
     assert final_chapters() == ('c13.monitor_audio', 'c13.lifecycle', 'c13.system')
     host = activate(child, peer)

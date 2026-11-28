@@ -44,7 +44,7 @@ class TeachingCenter(QDialog):
                  translate: Translate, parent: QWidget | None = None) -> None:
         from PyQt6.QtWidgets import QLineEdit
 
-        super().__init__(parent)
+        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setObjectName('TeachingSurface')
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -604,12 +604,18 @@ class TutorialController(QWidget):
 
     def place(self, anchor: QRect, available: QRect, obstacles: Iterable[QRect] = (), *,
               interaction_region: QRect | None = None) -> QRect:
+        from popup_placement import centered_geometry
         size = self.placement_size()
+        blockers = tuple(obstacles)
+        # A full-screen canvas is an anchor, not an obstacle. Its actual active
+        # practice region is supplied separately by the host.
+        if not anchor.isEmpty() and not anchor.contains(available):
+            blockers += (anchor,)
         if interaction_region is not None and not interaction_region.isEmpty():
-            geometry = interaction_controller_geometry(anchor, size, self.layout().minimumSize(),
-                                                       available, interaction_region, obstacles)
-        else:
-            geometry = controller_geometry(anchor, size, available, obstacles=obstacles)
+            blockers += (interaction_region,)
+        geometry = centered_geometry(size, available, blockers,
+            minimum=self.layout().minimumSize(),
+            previous=self.geometry() if self._placed_size is not None else None)
         self._placed_size = geometry.size()
         if geometry != self.geometry():
             self.setGeometry(geometry)

@@ -100,11 +100,12 @@ class _LauncherHarness(unittest.TestCase):
         self.com_calls = []
         self.windows = {}           # (class, title) -> showing?
         self._saved = {name: getattr(touch_keyboard, name) for name in
-                       ("_shell_execute", "_invoke_com", "_find", "_showing",
+                       ("_shell_execute", "_invoke_com", "_find", "_find_all", "_showing",
                         "launch_allowed", "_window_rect")}
         touch_keyboard._shell_execute = self._fake_launch
         touch_keyboard._invoke_com = self._fake_com
         touch_keyboard._find = self._fake_find
+        touch_keyboard._find_all = lambda cls, title=None: ([1] if self._fake_find(cls, title) else [])
         touch_keyboard._showing = self._fake_showing
         touch_keyboard.launch_allowed = lambda: True
         touch_keyboard._window_rect = lambda hwnd: (0, 500, 1200, 300)

@@ -1,4 +1,6 @@
-﻿# Findings — 6.1.0
+# Findings — 6.1.0
+
+> 本页保留各日期的历史计划与执行记录，不作为当前状态。2026-11-28 的 6.4.0 候选、验证范围和未发布状态见[开发状态](docs/development-status.md)与[最终收尾](docs/release-closeout-6.4.0-2026-11-28.md)。历史授权和“当前”描述仅适用于其记录时点。
 
 - Initial checkout clean, HEAD 7c270d7; version 6.0.1, origin wcr20140908/MyScreenDraw.
 - main.py ~14,449 lines; persistence.py owns atomic JSON/gzip writers and project limits.
@@ -11,6 +13,7 @@
 - persistence.py new atomic_write_project/atomic_write_autosave require integration at main project/autosave call sites; generic writers remain for config/legacy tests.
 
 ## Additional confirmed findings
+
 - Custom autosave interval selection had setter/UI feedback: selecting Custom with a preset numeric value immediately reset the combo. Suppressing that sync for the Custom action fixes it.
 - File-extension-only compression detection broke successful plain project saves named .gz and compressed snapshots renamed otherwise. Reader now checks gzip magic while retaining physical/decompressed byte limits.
 - All-page export raster lists caused avoidable memory pressure; silent exception/null skipping made requested and exported page counts diverge without an explicit failure. Streaming engine retains original indices and validates output.
@@ -46,6 +49,7 @@ GitCode真实创建release_status=pre成功，prerelease=true。通过返回的f
 
 
 ## 2026-11-19 新增课堂工具批次（进行中）
+
 CE截图新增部分与Artistry重叠，应按真实产品/进程身份去重。UI的忽略桌面批注和查杀后切批注是策略项而非新软件。不能把共享WebView2进程当微软白板；不能照抄截图中的删除Office.dll建议。ClassIsland课表有轮换、临时课表、OrderedSchedules与禁用项，JSON不是实时课程状态。密码仅作本程序课间防误触；不可信时间表采用不锁而非误锁。PP-OCRv5/ONNX Runtime在当前系统Python均未安装。
 
 ClassIsland当前安装的数据目录为D:\ClassIsland\data\Profiles。只读核对Default.json字段结构，不记录课程/教师内容。档案含TimeLayouts、ClassPlans、TimeRule、ClassPlanGroups、TempClassPlan/Overlay及OrderedSchedules；时间点有StartTime/EndTime/TimeType及ActionSet/AttachedObjects，导入时绝不执行动作或附件。CE新增候选产品覆盖Amdox.WhiteBoard、Amdox.Booth、QPoint、YiYunVisualPresenter和MaxHub的通用WhiteBoard映像名，后者必须额外核对产品身份。
@@ -56,3 +60,20 @@ ClassIsland当前安装的数据目录为D:\ClassIsland\data\Profiles。只读�
 白板入口掉到关闭按钮下面对应错误默认展开顺序末尾的settings/close/board_style/whiteboard；修复只迁移该完整默认序列，保留其他自定义布局。背景原先四线间距12逻辑像素不适合书写，默认放大为32，拼音汉字格高96，并提供线距调节及逐页参数保存；不是物理毫米比例尺。设置页不能因最长文本sizeHint持续加宽，改为360逻辑像素首选、400上限，并检查内容不横向超出viewport。
 
 当前ClassIsland实际schema含TimeType=3的零时长行动点，现有保守解析使该时间表不可支持，不能据此宣称实际课表已接入。轮周信息必须明确，不猜校历。OCR独立适配器已存在，但真实模型/运行时与main选中墨迹入口尚未验收。最新权威状态见docs/development-progress-2026-11-21.md。
+
+
+## 2026-11-24 — 中断批次与设置迁移审计
+
+中断批次的summary只完成227/228文件，最后test_upgrade_settings.py没有最终结果。首项重现显示旧安装身份记录被当前进程名模式按约定清空，独立software_guard_review已要求该迁移；升级总审计尚要求原值导致健康字段用例连带失败。显式手工迁移预期后394项通过，产品逻辑未改。软件图标打包测试此前也未被quick选择器收集，新增缺门禁必须报错的红绿回归后已纳入。最终229文件离屏回归5025通过、11跳过、0失败/错误；11跳过是4键盘焦点、3托盘、4触控设备，不是原生通过。
+
+当前主包ZIP43,102,780字节通过确定性归档、来源绑定、解压核对和两次离屏启动。用户最新要求先不实屏，隔离实例已结束；观察过的175%缩放设置/图标不能替代Tab/Enter/Esc、输入法或触控验收。
+
+
+## 2026-11-24 — GitHub未更新与门禁形态核对
+
+GitHub提交API匿名核对main为a282730，提交日期2026-10-29；本地12个提交尚未推送（11个文档提交、1个CI提交），另有11月24日文档尚未提交。当前479个源码/测试/构建文件与已验收快照一致。CI的full是单进程运行全仓，上轮5025通过记录为按文件隔离运行，推送前需补证该不同门禁。用户已明确授权将确认无问题的代码与文档一起推送GitHub，但不等于发布新版本。
+
+
+单进程全仓入口本轮在约12%处以Windows原生退出码0xC0000409中止，未取得完整JUnit，不把它记作通过；快速CI506项/115子测试通过与上轮按文件隔离5025项通过仍是独立证据。Git原始进程未使用已启用Windows系统代理；仅为本次命令指定该代理并启用TLS校验后只读Git成功，未修改全局Git配置。当前提供的GitHub凭据有repo写权限但没有workflow范围，已有未推送CI提交含新增工作流；权限边界需实际推送确认或用户补充授权凭据，不能用放宽TLS或公开保存令牌处理。
+
+非交互读取该仓库现有Git凭据后，GitHub API核对其具备repo与workflow范围及push权限；无需修改令牌权限、配置新凭据或绕过平台门禁。后续采用现有认证及现有系统代理，命令级开启TLS校验。

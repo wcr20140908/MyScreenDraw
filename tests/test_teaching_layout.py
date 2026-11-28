@@ -332,10 +332,11 @@ def test_panel_movement_and_closure_refresh_from_fresh_rectangles(scene):
     presenter.refresh_layout()
     assert_clear(presenter.controller.geometry(), scene.area, tuple(scene.obstacles()))
     assert presenter.controller.geometry() != original
+    safe_position = QRect(presenter.controller.geometry())
     scene.menu.hide()
     presenter.refresh_layout()
     assert_clear(presenter.controller.geometry(), scene.area, tuple(scene.obstacles()))
-    assert presenter.controller.x() < original.x()
+    assert presenter.controller.geometry() == safe_position
 
 
 def test_mutating_a_reused_qrect_is_observed_and_unchanged_layout_is_cached(scene, monkeypatch):

@@ -19,7 +19,7 @@ def theme_palette(theme):
 
 def controls_stylesheet(t):
     return f"""
-        QComboBox, QSpinBox, QLineEdit {{
+        QComboBox, QSpinBox, QLineEdit, QTextEdit {{
             background-color: {t['panel']}; color: {t['text']};
             selection-background-color: {t['accent']}; selection-color: {t['active_text']};
             border: 1px solid {t['accent']}; border-radius: 5px; padding: 5px; min-height: 24px;
@@ -33,7 +33,7 @@ def controls_stylesheet(t):
         }}
         QAbstractItemView::item {{ min-height: 30px; padding: 4px 8px; }}
         QAbstractItemView::item:selected {{ background-color: {t['accent']}; color: {t['active_text']}; }}
-        QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled,
+        QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled, QTextEdit:disabled,
         QAbstractItemView::item:disabled {{ color: {t['mode_off']}; }}
         QColorDialog {{ background-color: {t['panel']}; color: {t['text']}; }}
         QColorDialog QLabel {{ color: {t['text']}; }}

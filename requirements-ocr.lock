@@ -1,0 +1,23 @@
+# Optional CPU OCR dependencies. Install alongside requirements.lock in a dedicated venv.
+# These versions passed offline PP-OCRv5 inference on Windows/Python 3.11, 2026-11-21.
+# No Qt override, no automatic installer in the app. Models are configured separately.
+rapidocr==3.10.0
+onnxruntime==1.32.0
+numpy==2.4.6
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
+omegaconf==2.4.0
+pyclipper==1.4.0
+Shapely==2.2.0
+PyYAML==6.0.4
+colorlog==6.12.0
+colorama==0.4.6
+tqdm==4.70.1
+requests==2.34.2
+certifi==2026.11.20
+charset-normalizer==3.5.2
+idna==3.20
+urllib3==2.8.0
+flatbuffers==25.12.19
+packaging==26.3
+protobuf==7.36.2

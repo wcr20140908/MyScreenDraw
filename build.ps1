@@ -60,8 +60,8 @@ function Invoke-Smoke([string]$Executable, [string]$Directory) {
 }
 
 $version = (& python -c "from version import VERSION; print(VERSION)").Trim()
-if ($LASTEXITCODE -ne 0 -or $version -ne "6.3.0") {
-    throw "Release build requires version 6.3.0, found '$version'"
+if ($LASTEXITCODE -ne 0 -or $version -ne "6.4.0") {
+    throw "Release build requires version 6.4.0, found '$version'"
 }
 
 # Never package checked-out runtime data or stale PyInstaller output.
@@ -121,12 +121,23 @@ $required = @(
     "LICENSE",
     "THIRD_PARTY_LICENSES.txt",
     "_internal\PyQt6\Qt6\plugins\platforms\qwindows.dll",
+    "_internal\PyQt6\Qt6\plugins\platforms\qoffscreen.dll",
     "_internal\PyQt6\Qt6\plugins\imageformats\qjpeg.dll",
     "_internal\PyQt6\Qt6\plugins\imageformats\qpdf.dll",
     "_internal\PyQt6\Qt6\plugins\imageformats\qsvg.dll",
     "_internal\PyQt6\Qt6\bin\Qt6Pdf.dll",
-    "_internal\PyQt6\Qt6\bin\Qt6Svg.dll"
+    "_internal\PyQt6\Qt6\bin\Qt6Svg.dll",
+    "_internal\PyQt6\Qt6\bin\Qt6Network.dll",
+    "_internal\PyQt6\Qt6\bin\opengl32sw.dll",
+    "_internal\_ssl.pyd",
+    "_internal\libcrypto-3.dll",
+    "_internal\libssl-3.dll",
+    "_internal\_cffi_backend.cp311-win_amd64.pyd",
+    "_internal\cryptography\hazmat\bindings\_rust.pyd"
 )
+$required += @('zh_CN', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja') | ForEach-Object {
+    "_internal\PyQt6\Qt6\translations\qtbase_$_.qm"
+}
 foreach ($relative in $required) {
     if (-not (Test-Path -LiteralPath (Join-Path $package $relative) -PathType Leaf)) {
         throw "Release package is missing $relative"
@@ -179,8 +190,8 @@ $candidateChecksum = Assert-PathWithin (Join-Path $candidateDir 'candidate.sha25
 $candidateReceipt = Assert-PathWithin (Join-Path $candidateDir 'receipt.json') $candidateDir
 $acceptancePath = Assert-PathWithin (Join-Path $candidateDir 'acceptance.json') $candidateDir
 $verifyDir = Assert-PathWithin (Join-Path $candidateDir 'extracted') $candidateDir
-$updateEntries = Get-ChildItem -LiteralPath $package -Force | Where-Object { $_.Name -notin @('data', 'exports') }
-Compress-Archive -LiteralPath $updateEntries.FullName -DestinationPath $candidateZip -CompressionLevel Optimal
+python -B portable_archive.py --source $package --output $candidateZip --exclude data --exclude exports
+if ($LASTEXITCODE -ne 0) { throw 'Could not create candidate ZIP' }
 $validationJson = python -B release_artifact.py validate --zip $candidateZip --version $version --root $root
 if ($LASTEXITCODE -ne 0) { throw 'Candidate ZIP failed release validation' }
 $validation = $validationJson | ConvertFrom-Json

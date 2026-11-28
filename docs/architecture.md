@@ -1,12 +1,12 @@
 # 架构与维护边界
 
-本文以已发布的 **v6.3.0** 为稳定基线，并单独标记 2026-11-14 工作树中的未发布模块。源码存在、测试存在或 `version.py` 仍为 6.3.0，都不表示工作树的新功能已经进入 6.3.0 成品包。
+本文描述 **2026-11-28 的 6.4.0 本地候选源码**，`version.py` 为 6.4.0。6.3.0 是此前正式发布基线；当前候选已构建但未签名、未上传、未发布。验证范围见[最终收尾记录](release-closeout-6.4.0-2026-11-28.md)。
 
 MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 PyInstaller onedir。项目采用单一业务上下文：批注、白板、课堂工具、教学与更新都属于同一应用，不拆成网络服务，也没有远程形状识别模型。
 
 ## 运行拓扑
 
-普通运行由一个主 Qt 进程拥有画布、悬浮工具栏和用户数据。内置教学练习按需启动一个受父进程管理的私有子进程。
+普通运行由一个主 Qt 进程拥有画布、悬浮工具栏和用户数据。内置教学练习按需启动受父进程管理的私有子进程；可选 OCR 组件使用独立识别进程。PowerPoint COM 访问由专用工作线程处理，避免界面线程等待放映查询。
 
 1. `main.py` 创建 `ControlPanel` 与 `DrawingCanvas`，加载运行路径、配置和本地状态。
 2. `app_lifecycle.py` 管理显示、折叠、隐藏到托盘、重启和真正退出。
@@ -15,7 +15,7 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 5. 启用更新时，配置加载后在第一个 UI 事件循环异步检查所选 GitHub/GitCode 线路。
 6. 教学中心启动私有练习目录与独立进程，通过有界本地协议回传结果；普通课堂文档不交给练习进程持久化。
 
-## 已发布模块
+## 基础模块
 
 | 模块 | 责任 |
 | --- | --- |
@@ -39,14 +39,14 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 
 `main.py` 仍包含大量耦合的课堂交互。维护策略是一次提取一个可测试职责，而不是同时重写画布、生命周期和窗口层级。
 
-## 当前未发布工作树模块
+## 6.4.0 候选新增与拆分模块
 
-以下模块属于进行中的 #21/#20 相关工作或同一轮界面拆分，尚未发布：
+以下职责已在当前候选源码实现；表格不是未来计划，也不表示已进入 6.3.0 正式包：
 
-| 模块 | 计划边界 |
+| 模块 | 已实现职责 |
 | --- | --- |
 | `persistence_health.py` | 按配置、名单、自动保存、课堂档案等组件记录独立失败/恢复状态，并显示非模态、不抢焦点的状态提示 |
-| `diagnostic_privacy.py` | 诊断字段白名单、错误类型化、文本日志格式、30 天保留、只清理自有日志和脱敏支持导出 |
+| `diagnostic_privacy.py` | 诊断字段白名单、错误类型化、文本日志格式、按文件修改时间清理旧诊断、只清理自有日志和脱敏支持导出 |
 | `classroom_profiles.py`、`classroom_profiles_ui.py` | 最多三个本地课堂偏好档案；过滤文档、名单、路径、更新和教学进度；预览、确认和一次撤销 |
 | `packaging_policy.py` | PyInstaller 二进制/Qt 资源来源审计，精确保留八个 Qt 翻译并排除已确认的外部 DLL/未用插件 |
 | `portable_archive.py` | 固定 Python/zlib/压缩等级和成员顺序的可复现便携 ZIP |
@@ -54,6 +54,13 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 | `dialog_presentation.py`、`popup_placement.py` | 应用拥有的对话框外观和基于逻辑屏幕坐标的稳定放置 |
 | `ui_access.py` | 只读查询当前进程 TokenUIAccess；不提权、不改令牌或系统策略 |
 | `feature_copy.py` | 数据健康、诊断、课堂档案等未发布功能的八语言文案 |
+| `settings_navigation.py` | 四组 15 页设置、整列目录收起、宽屏图标栏与窄屏覆盖式目录 |
+| `ppt_com.py`、`ppt_session.py`、`ppt_document.py`、`ppt_integration.py`、`ppt_ui.py` | COM 工作线程、放映状态、课件页笔迹、模式切换、双侧栏与缩略图 |
+| `board_backgrounds.py`、`board_backgrounds_ui.py` | 页面背景模板、间距与线宽、绘制及选择界面 |
+| `classisland_capture.py`、`classisland_schedule.py`、`classisland_integration.py`、`classisland_ui.py` | 已保存档案定位/校验/预览、课表快照、课前自检与应用内保护 |
+| `handwriting_ocr*.py`、`handwriting_component*.py` | 识别调度、校正界面、子进程协议及可选组件安装/验证；主包不带模型 |
+| `software_guard*.py` | 用户启用的固定软件进程查杀、触发白板或批注；默认关闭 |
+| `palm_eraser.py` | 手掌擦除判定与橡皮输入协调 |
 
 这些模块的接口仍可能变化。已发布行为只由 v6.3.0 标签、发布包和 [6.3.0 验收记录](release-validation-6.3.0.md)证明。当前状态见 [开发状态](development-status.md)。
 
@@ -75,14 +82,28 @@ F12 由全局键盘监听线程捕获，再通过 Qt 信号切回主线程。F12
 - `data/roster.json`：点名名单；
 - `data/autosave/`：自动保存；
 - `data/tutorial_state.json`：父进程拥有的教学进度；
+- `data/class_profiles.json`：最多三个课堂偏好档案；
+- `data/classisland-private.json`：导入的课表快照及联动私有配置；
+- `data/ppt-ink/`：与课件身份关联的独立页批注；
+- `data/components/handwriting/`：可选手写识别组件；
 - `data/events.jsonl`、`data/app.log`：本地诊断；
 - `exports/`：默认导出。
 
 项目文件包含页面身份、名称、内容、每页视图和内嵌媒体。持久化层验证对象数量、坐标、缩放、媒体大小和解压后大小，并使用临时文件、`fsync` 与 `os.replace` 原子替换。无限白板表示可导航文档平面，不表示无限内存或取消文件上限。
 
-设置、名单、自动保存、课堂档案和教学进度是不同组件。一个组件恢复成功不能清除其他组件的失败状态。未发布的数据健康模块遵循这个独立状态原则。
+设置、名单、自动保存、课堂档案和教学进度是不同组件。一个组件恢复成功不能清除其他组件的失败状态。6.4.0 的数据健康模块遵循这个独立状态原则。
 
 v6.3.0 的事件和文本日志仍可能记录姓名、文件名/路径或异常文本。当前工作树的脱敏模块不会追溯改变旧包或旧日志；安全保证必须按发行版本书写，详见 [安全策略](../SECURITY.md)。
+
+## PPT、白板与异步结果
+
+PPT 放映会话与普通白板文档分开维护。PPT 页码请求课件缩略图，白板页码请求白板页面；隐藏列表、过期图片回调或旧放映会话不能反向修改新模式。离开放映时保存对应页笔迹并恢复普通模式的笔形、颜色、激光和工具状态；从 PPT 主动返回白板会脱离放映，重新接管使用“选择放映”。
+
+页内进度来自 PowerPoint 可识别的放映步骤，不是计时器，也不能对未知动画提供精确完成率。PPT 笔迹属于本应用数据，不写回 PPT 原文件。
+
+ClassIsland 捕获从运行实例及明确选择的目录定位已保存档案，预览后再次检查源文件，再保存标准化快照。源目录只读；没有持续同步、未保存内存捕获或集控合并档案自动导入。课间保护只作用于本应用，不锁 Windows。
+
+OCR 模型和运行依赖通过兼容组件另装；下载与离线导入均要验证组件。识别在本机子进程运行，教学演示使用明确标识的数据，不能作为实际模型验收。软件进程查杀是另一项默认关闭的主动行为，会终止所选外部进程。
 
 ## 更新流程与信任边界
 
@@ -111,11 +132,13 @@ v6.3.0 起，客户端先验证内置公钥签名的更新描述文件，再校�
 
 `build.ps1` 的发布式流程包括源码快照、完整离屏回归、PyInstaller、构建目录/解压目录 `--smoke-ui`、包清单和收据。它会重建 `build/` 与 `dist/`，不是普通只读测试。
 
-当前工作树的 `.github/workflows/windows-ci.yml` 定义 Windows quick、full 和 frozen 三层；`requirements-ci.lock` 只锁定 CI 测试工具，`scripts/ci_frozen_smoke.py` 只生成未签名验证 ZIP 与 JSON。工作流权限为 `contents: read`，不读取 secrets、不发布、不签名。上传内容限定为 quick/full 测试 XML，以及 frozen 的 `unsigned-validation.zip` 和 `validation.json`，保留 7 天。
+当前工作树的 `.github/workflows/windows-ci.yml` 定义 Windows quick、full 和 frozen 三层；`requirements-ci.lock` 只锁定 CI 测试工具，`scripts/ci_frozen_smoke.py` 只生成未签名验证 ZIP 与 JSON。这些检查是本地可执行验证层，不代表与私有逐文件回归命令完全相同。工作流权限为 `contents: read`，不读取 secrets、不发布、不签名。上传内容限定为 quick/full 测试 XML，以及 frozen 的 `unsigned-validation.zip` 和 `validation.json`，保留 7 天。
 
 工作流文件存在或本地脚本成功不等于线上通过；在对应提交的 GitHub Actions 实际运行前，不得把它写成发布证据。详细状态见 [开发状态](development-status.md)，测试分层见 [测试指南](testing.md)。
 
 正式发布还需要明确源码提交、完整回归、冻结包验证、收据、签名描述文件、平台附件核对和匿名回下载验证。6.3.0 的历史完成证据不能自动覆盖当前工作树。
+
+启动自检 `--smoke-ui` 在成功前停止异步工作与定时器、销毁应用窗口、处理 Qt 延后删除并回收对象；仅调用窗口 `close()` 不足以证明退出清理完成。该自检分支的修复没有替代正常课堂退出流程。离屏由调用环境设置，参数本身不强制 offscreen。
 
 ## 增量维护规则
 

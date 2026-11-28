@@ -17,8 +17,7 @@ cd MyScreenDraw
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-python -m pip install -r requirements.lock
-python -m pip install pytest pytest-subtests
+python -m pip install -r requirements.lock -r requirements-ci.lock
 ```
 
 需要打包时再安装构建依赖：
@@ -27,7 +26,7 @@ python -m pip install pytest pytest-subtests
 python -m pip install -r requirements-build.lock
 ```
 
-CI 使用额外的 `requirements-ci.lock` 固定 pytest 等测试工具；这些依赖不进入应用便携包。
+本地回归与 CI 使用 `requirements-ci.lock` 固定 pytest 等测试工具；这些依赖不进入应用便携包。
 
 源码启动：
 
@@ -62,7 +61,7 @@ F12 和主栏关闭按钮会隐藏到托盘，不会退出进程。完全退出�
 | `tests/` | 单元、离屏回归、原生输入探针和冻结包验收 |
 | `docs/` | 用户、架构、测试、发布和历史验收记录 |
 
-当前工作树还可能包含未发布模块。以 [开发状态](docs/development-status.md) 为准，不要把源码存在或测试文件存在写成已发布功能。
+当前源码版本为 6.4.0 本地候选，已加入 PPT、设置导航、ClassIsland、可选 OCR、背景、进程控制和数据健康模块；详细职责见[架构说明](docs/architecture.md)。以 [开发状态](docs/development-status.md) 为准，不要把源码存在或测试文件存在写成已发布功能。
 
 ## 测试
 
@@ -73,35 +72,44 @@ F12 和主栏关闭按钮会隐藏到托盘，不会退出进程。完全退出�
 ```powershell
 $oldQt = $env:QT_QPA_PLATFORM
 $oldPynput = $env:PYNPUT_BACKEND
+$oldKeyboard = $env:MYSCREENDRAW_NO_KEYBOARD
 try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     $env:PYNPUT_BACKEND = 'dummy'
+    $env:MYSCREENDRAW_NO_KEYBOARD = '1'
     python -m pytest -q tests/test_project_roundtrip.py
     if ($LASTEXITCODE -ne 0) { throw 'Targeted tests failed' }
 } finally {
     $env:QT_QPA_PLATFORM = $oldQt
     $env:PYNPUT_BACKEND = $oldPynput
+    $env:MYSCREENDRAW_NO_KEYBOARD = $oldKeyboard
 }
 ```
 
-### 完整离屏回归
+### 离屏回归范围
 
 ```powershell
 $oldQt = $env:QT_QPA_PLATFORM
 $oldPynput = $env:PYNPUT_BACKEND
+$oldKeyboard = $env:MYSCREENDRAW_NO_KEYBOARD
 try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     $env:PYNPUT_BACKEND = 'dummy'
+    $env:MYSCREENDRAW_NO_KEYBOARD = '1'
     python -m pytest -q -rs `
         --ignore=tests/test_touch_injection.py `
         --ignore=tests/test_multitouch_injection.py `
-        --ignore=tests/test_multitouch.py
+        --ignore=tests/test_multitouch.py `
+        --ignore=tests/test_window_stacking.py
     if ($LASTEXITCODE -ne 0) { throw 'Regression tests failed' }
 } finally {
     $env:QT_QPA_PLATFORM = $oldQt
     $env:PYNPUT_BACKEND = $oldPynput
+    $env:MYSCREENDRAW_NO_KEYBOARD = $oldKeyboard
 }
 ```
+
+上面的通用命令排除了原生窗口层级文件，不等同于最终收尾的逐文件驱动。后者收集 244 文件并明确跳过 19 项原生层级、4 项真实键盘和 3 项托盘；5,407 项测试与 3,814 项子测试通过，见[最终证据](docs/release-closeout-6.4.0-2026-11-28.md)。
 
 真实输入和截图测试会占用桌面，必须获得用户授权并单独运行。不要在 CI、上课期间或其他程序有未保存工作时自动启动。完整分层见 [测试指南](docs/testing.md)。
 
@@ -120,7 +128,7 @@ try {
 .\build.ps1
 ```
 
-`build.ps1` 会删除并重建仓库内的 `build/` 与 `dist/`，运行完整离屏回归、PyInstaller、构建目录和解压目录的 `--smoke-ui`，然后生成便携 ZIP、校验与收据。不要在这些目录存放用户数据。
+`build.ps1` 会在测试前删除并重建仓库内的 `build/` 与 `dist/`，运行脚本定义的回归、PyInstaller、构建目录和解压目录的 `--smoke-ui`，然后生成便携 ZIP、校验与收据。不要在这些目录存放用户数据。脚本的测试筛选与上方命令不同，并不自动保证排除所有原生桌面行为；运行前阅读[发布流程](docs/releasing.md)。
 
 本地构建成功不等于正式发布。发布还需要干净且明确的源码提交、冻结包验收、包/源码收据、签名更新描述文件、平台附件核对和公开回下载验证。不要在普通 PR 中发布、签名或使用维护者凭据。
 

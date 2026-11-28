@@ -1,0 +1,155 @@
+[
+  {
+    "file": "easinote3c.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/easinote3c.png",
+    "bytes": 6844,
+    "sha256": "363ffd7c0ec215c85e0977883f77ed63548b773fc7982f9862712ac8c7b5e409"
+  },
+  {
+    "file": "easicamera.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/easicamera.png",
+    "bytes": 5963,
+    "sha256": "74cd54a6810f1a98c63c030e0c6d00050edc03a4592947bf48685bcf4723f893"
+  },
+  {
+    "file": "easinote5c.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/easinote5c.png",
+    "bytes": 1342,
+    "sha256": "82d979db2c6434814a32d1b966480f657915ea07ffb252cd2ad3989ba320d764"
+  },
+  {
+    "file": "seewo2annotation.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/seewo2annotation.png",
+    "bytes": 1507,
+    "sha256": "b7ace4d5dc0319a9c64bb23898319966fa06d6a4f3f45aa8666ae6e1346d2428"
+  },
+  {
+    "file": "seewopinco.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/seewopinco.png",
+    "bytes": 2201,
+    "sha256": "c87cdfcf17e264a64e9d3345d7e892db35cb9ff32e667359af631ab74f93075a"
+  },
+  {
+    "file": "hiteannotation.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/hiteannotation.png",
+    "bytes": 4859,
+    "sha256": "4fece3974e28e60db3cbeabfc233cde3eeda795d4142d791df69f88c3deb103b"
+  },
+  {
+    "file": "hitelightboard.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/hitelightboard.png",
+    "bytes": 4387,
+    "sha256": "46c724d6196fcc69354524679cc548a9f2ea847adce7ab7612d895700a2d158e"
+  },
+  {
+    "file": "vcomyoujiao.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/vcomyoujiao.png",
+    "bytes": 3861,
+    "sha256": "c823ab7a2835b41fdba8f5c2a221cc65ce2db6bc44513b74ddb5771bdbb261d5"
+  },
+  {
+    "file": "whiteboard.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/whiteboard.png",
+    "bytes": 5086,
+    "sha256": "dee77200aedeb7766688611534c12264e66043efbe5d230210d7ee7370df114d"
+  },
+  {
+    "file": "easinote3.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/easinote3.png",
+    "bytes": 4493,
+    "sha256": "72e85b916b416f26445c2ddc99905038691d05c8d4e16a9cefbe8fb41c793447"
+  },
+  {
+    "file": "ppttools.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/ppttools.png",
+    "bytes": 5964,
+    "sha256": "f6499996d0d71e902028a4af0faf81df92a577631806b316772540b3e5e5af7e"
+  },
+  {
+    "file": "hiteboard.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/hiteboard.png",
+    "bytes": 4392,
+    "sha256": "8f009bcb3daf64502eb9db2e6a850a0b8c5a41d16cd3190b8db90a8f42328478"
+  },
+  {
+    "file": "admoxbooth.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/admoxbooth.png",
+    "bytes": 3732,
+    "sha256": "4c195ee1a4f3d74a04f2708790bf827492ae330c2853bb33482a32676719f73c"
+  },
+  {
+    "file": "easinote.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/easinote.png",
+    "bytes": 1788,
+    "sha256": "a0fcf3a9d6303c416d038f9826fa280f3404e0ec1b6af6fede91fcbc3213c5dc"
+  },
+  {
+    "file": "yiyunvisualpresenter.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/yiyunvisualpresenter.png",
+    "bytes": 3394,
+    "sha256": "0e5569accdd918808668959a30f13ebd14fba97b6cda06f58ecb8ca3d9bc0003"
+  },
+  {
+    "file": "maxhubwhiteboard.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/maxhubwhiteboard.png",
+    "bytes": 2986,
+    "sha256": "86447bcdb126ca8fa0b6337d1d0197a3bbced8802cee2643ef19a524ec796442"
+  },
+  {
+    "file": "admoxwhiteboard.png",
+    "source_software": "InkCanvasForClass CE 1.7.18.10",
+    "source_executable": "InkCanvasForClass.exe",
+    "source_executable_sha256": "541aa5c4e7f93046b5b1d2c9fe2050c16ea16d459c0e4ac7747389999b66db14",
+    "resource": "InkCanvasForClass.g.resources!resources/icons-png/admoxwhiteboard.png",
+    "bytes": 3388,
+    "sha256": "131013fad5ccd780dfc8589ecfd2fa67f906472cec94fa1c7dda8e955778b55a"
+  }
+]

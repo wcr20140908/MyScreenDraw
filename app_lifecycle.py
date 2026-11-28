@@ -193,6 +193,8 @@ class AppLifecycleManager:
         self._teaching_timer_phases = []
         self._window_guard = _BackgroundWindowGuard(self)
         self.app.installEventFilter(self._window_guard)
+        from dialog_presentation import DialogPresentation
+        self.dialog_presentation = DialogPresentation(panel)
         self._setup_tray()
 
     def _setup_tray(self):
@@ -500,6 +502,9 @@ class AppLifecycleManager:
             dialog = QMessageBox(self.panel)
             dialog.setWindowTitle(self._tr("exit_title"))
             dialog.setText(self._tr("exit_prompt"))
+            health = getattr(self.panel, "persistence_health", None)
+            if isinstance(getattr(health, "failures", None), dict) and "autosave" in health.failures:
+                dialog.setInformativeText(self._tr("health_exit_backup"))
             dialog.setIcon(QMessageBox.Icon.Question)
             # 主面板是置顶 Tool 窗口，对话框不置顶的话会开在全屏画布/工具栏底下
             dialog.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
@@ -538,7 +543,7 @@ class AppLifecycleManager:
                 stay_in_app()
         finally:
             self._quit_dialog_showing = False
-            if not getattr(self, "_quit_done", False):
+            if not getattr(self, "_quit_done", False) and not getattr(self, "_quit_waiting_workers", False):
                 if self.state == LifecycleState.QUITTING:
                     self.state = LifecycleState.SHOWING
                 self.panel.resume_callbacks()
@@ -548,6 +553,14 @@ class AppLifecycleManager:
         if self._route_teaching_action("quit"):
             return
         if getattr(self, "_quit_done", False):
+            return
+        drain = getattr(self.panel, "prepare_optional_workers_shutdown", None)
+        if drain is not None and not drain():
+            # Native inference is cooperatively cancelled; keep its QThread alive.
+            self.state = LifecycleState.QUITTING
+            if not getattr(self, "_quit_waiting_workers", False):
+                self._quit_waiting_workers = True
+                QTimer.singleShot(100, lambda: self._retry_quit_after_workers(save))
             return
         self._quit_done = True
         self.state = LifecycleState.QUITTING
@@ -577,7 +590,7 @@ class AppLifecycleManager:
         for name in (
             "page_rail", "menu_panel", "_menu_close_overlay", "select_panel", "settings_panel",
             "text_panel", "calc_panel", "roster_panel", "mini_timer",
-            "toolbar_window", "logo_window", "canvas", "panel",
+            "toolbar_window", "logo_window", "health_banner", "canvas", "panel",
         ):
             try:
                 window = self.panel if name == "panel" else getattr(self.panel, name, None)
@@ -599,9 +612,14 @@ class AppLifecycleManager:
         # 退出应用
         self.app.quit()
 
+    def _retry_quit_after_workers(self, save):
+        self._quit_waiting_workers = False
+        self._do_quit(save)
+
     def register_tool_window(self, window):
         """Track ownership without Qt parenting (native stacking owns the tools)."""
         self._tool_windows.add(window)
+        self.dialog_presentation.prepare(window)
 
     def teaching_windows(self):
         windows = [ref() for ref in self._teaching_windows]
@@ -664,6 +682,7 @@ class AppLifecycleManager:
     def unregister_tool_window(self, window):
         """Release explicit ownership/allowance, without touching other windows."""
         self._tool_windows.discard(window)
+        self.dialog_presentation.forget(window)
         self._background_allowed_windows.discard(window)
         self._teaching_recovery_windows.discard(window)
         self._practice_teaching_windows.discard(window)
@@ -945,6 +964,23 @@ class AppLifecycleManager:
             self._teaching_timer_phases.append(_TeachingTimerPhase(
                 timer, dispatcher, timer_id, snapshot.interval, snapshot.timer_type))
 
+    def retire_practice_chapter_objects(self, objects):
+        """Forget explicitly retired chapter objects in this private suspension."""
+        context = getattr(self.panel, 'runtime_context', None)
+        if context is None or not context.ui_active or not context.paths.practice:
+            raise ValueError('Only active private practice can retire chapter objects')
+        token = self._teaching_token
+        if token is None:
+            return
+        retired = set(objects)
+        for obj in objects:
+            if not sip.isdeleted(obj):
+                retired.update(obj.findChildren(QObject))
+        token.windows = tuple(s for s in token.windows if s.window not in retired)
+        token.timers = tuple(s for s in token.timers if s.timer not in retired)
+        if token.focus_ref is not None and token.focus_ref() in retired:
+            token.focus_ref = None
+
     def restore_practice_after_chapter_change(self, token):
         """Rebuild this child's UI sizes; original-work restoration remains exact."""
         context = getattr(self.panel, "runtime_context", None)
@@ -1138,8 +1174,11 @@ class AppLifecycleManager:
             self.panel.logo_window.show()
         if hasattr(self.panel, 'toolbar_window') and self.panel.toolbar_window:
             if was_collapsed:
+                self.panel._toolbar_collapsed = True
                 self.panel.toolbar_window.hide()
             else:
+                self.panel._toolbar_collapsed = False
+                self.panel.sync_icon_buttons()
                 self.panel.toolbar_window.show()
         if hasattr(self.panel, '_sync_split_geometry'):
             self.panel._sync_split_geometry()

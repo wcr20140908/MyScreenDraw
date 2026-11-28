@@ -284,6 +284,9 @@ def test_focus_ring_has_neutral_isolation_and_preserves_hit_area(rig, scheme, mo
     panel.set_color_scheme(scheme, persist=False)
     panel.open_settings_panel()
     button = panel.btn_theme
+    panel.settings_scroll.ensureWidgetVisible(button)
+    app.processEvents()
+    assert button.isVisible(), 'The appearance page must be visible before keyboard focus'
     geometry = button.geometry()
     panel.settings_panel.activateWindow()
     button.setFocus(Qt.FocusReason.OtherFocusReason)

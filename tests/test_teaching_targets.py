@@ -451,21 +451,28 @@ def test_relevant_window_and_screen_signals_are_scoped_and_disconnected(registry
     screen = handle.screen()
     source = handle if signal == 'screenChanged' else screen
     bound_signal = getattr(source, signal)
-    baseline = source.receivers(bound_signal)
-    registry.register('toolbar.pen', lambda: button)
-    observed = []
-    registry.watch(['toolbar.pen'], lambda: observed.append(registry.global_rect('toolbar.pen')))
-    drain_events(qt_app)
-    observed.clear()
-    argument = screen if signal == 'screenChanged' else (96.0 if 'DotsPerInch' in signal else screen.geometry())
-    bound_signal.emit(argument)
-    drain_events(qt_app)
-    assert observed == [QRect(button.mapToGlobal(QPoint()), button.size())]
-    registry.unwatch()
-    assert source.receivers(bound_signal) == baseline
-    bound_signal.emit(argument)
-    drain_events(qt_app)
-    assert len(observed) == 1
+    unrelated = []
+    sentinel = bound_signal.connect(lambda *_: unrelated.append(True))
+    try:
+        registry.register('toolbar.pen', lambda: button)
+        observed = []
+        registry.watch(['toolbar.pen'], lambda: observed.append(registry.global_rect('toolbar.pen')))
+        drain_events(qt_app)
+        observed.clear()
+        argument = screen if signal == 'screenChanged' else (96.0 if 'DotsPerInch' in signal else screen.geometry())
+        bound_signal.emit(argument)
+        drain_events(qt_app)
+        assert observed == [QRect(button.mapToGlobal(QPoint()), button.size())]
+        assert unrelated == [True]
+        connected = source.receivers(bound_signal)
+        registry.unwatch()
+        assert source.receivers(bound_signal) == connected - 1
+        bound_signal.emit(argument)
+        drain_events(qt_app)
+        assert len(observed) == 1
+        assert unrelated == [True, True]
+    finally:
+        QObject.disconnect(sentinel)
 
 
 def test_device_pixel_ratio_event_refreshes_target(registry, window, qt_app):

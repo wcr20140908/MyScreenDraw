@@ -11,7 +11,7 @@ def analyze_with_system_dlls(*args, **kwargs):
     try:
         if os.name == "nt":
             system_dir = os.path.join(os.environ["SystemRoot"], "System32")
-            os.environ["PATH"] = system_dir + os.pathsep + (previous_path or "")
+            os.environ["PATH"] = system_dir
         return Analysis(*args, **kwargs)
     finally:
         if previous_path is None:
@@ -26,23 +26,32 @@ _spec_path = globals().get("SPEC") or __file__
 source_root = os.path.dirname(os.path.abspath(_spec_path))
 sys.path.insert(0, source_root)
 from teaching.packaging import collect_teaching_datas
+from packaging_policy import finalize_analysis
 
 teaching_datas = collect_teaching_datas(source_root)
-hiddenimports = collect_submodules("pynput")
+software_guard_datas = []
+if os.path.isfile(os.path.join(source_root, "software_guard_icons.py")):
+    icon_root = os.path.join(source_root, "assets/software_guard")
+    if not os.path.isdir(icon_root):
+        raise ValueError("Process controls require their bundled software icons")
+    software_guard_datas = [(icon_root, "assets/software_guard")]
+hiddenimports = collect_submodules("pynput") + ["pythoncom", "win32com.client"]
 
 analysis = analyze_with_system_dlls(
     ["main.py"],
     pathex=["."],
     binaries=[],
     # GPL 合规：发行包必须随附许可证与第三方组件声明（见 docs/provenance-audit.md）
-    datas=[("LICENSE", "."), ("THIRD_PARTY_LICENSES.txt", ".")] + teaching_datas,
+    datas=[("LICENSE", "."), ("THIRD_PARTY_LICENSES.txt", ".")] + teaching_datas + software_guard_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # OCR executes in the user-installed component, never the main frozen runtime.
+    excludes=["rapidocr", "onnxruntime", "numpy", "cv2", "omegaconf"],
     noarchive=False,
 )
+analysis = finalize_analysis(analysis)
 pyz = PYZ(analysis.pure)
 exe = EXE(
     pyz,

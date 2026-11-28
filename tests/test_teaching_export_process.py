@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 from PyQt6.QtCore import QProcess
+from process_assertions import assert_owned_runtime, wait_for_runtime_proof
 from PyQt6.QtGui import QScreen
 from PyQt6.QtWidgets import QWidget
 from teaching.bootstrap import practice_arguments
@@ -135,12 +136,12 @@ def run_course_process(parent_coordinator, tmp_path, monkeypatch, *, chapters, b
           or coordinator.session.phase == 'stopped',
           timeout=90000, diagnostic=diagnostic)
     assert all(coordinator.state_store.chapter_status(key) == 'completed' for key in chapters), diagnostic()
-    proof = json.loads((coordinator.session.paths.data_dir/'formal-core-proof.json').read_text(encoding='utf-8'))
+    proof = wait_for_runtime_proof(coordinator.session.paths.data_dir / 'formal-core-proof.json')
     assert proof['completed'] == list(chapters) and proof['all_complete'] and len(proof['steps']) == expected_steps
     if 'c10.formats' in chapters:
         assert len(proof['c10_exports']) == 7 and proof['c10_progress_dialogs'] == 7
         assert proof['c10_cancel_clicked']
-    assert len(set(proof['pids'])) == 1 and proof['pids'][0] == process.processId()
+    assert_owned_runtime(proof, process)
     assert coordinator.session.process is process and coordinator.session._token is token
     assert coordinator.session.suspend.call_count == 1 and coordinator.session.restore.call_count == 0
     assert panel.canvas.document_signature() == original and panel._teaching_suspended

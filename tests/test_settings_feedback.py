@@ -35,7 +35,7 @@ def feedback_contract(panel):
     button = getattr(panel, "btn_feedback", None)
     assert button is not None, "Settings must include the feedback button"
     assert button.text() == main.tr("feedback")
-    assert panel.settings_scroll.widget().layout().itemAt(0).widget() is button
+    assert panel.settings_navigation.pages["general"].layout().itemAt(0).widget() is button
     button.click()
     opened.assert_called_once()
     assert opened.call_args.args[0].toString() == FORM_URL

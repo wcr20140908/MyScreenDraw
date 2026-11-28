@@ -419,6 +419,19 @@ def _draw_page_next(p, color, s):
     _chevron(p, color, s, forward=True)
 
 
+def _draw_more(p, color, s):
+    """更多：三个圆点，适合不带文字的紧凑按钮。"""
+    _solid(p, color)
+    for x in (.22, .50, .78):
+        p.drawEllipse(QRectF(s * (x - .065), s * .435, s * .13, s * .13))
+
+
+def _draw_stop(p, color, s):
+    """结束当前放映。"""
+    _solid(p, color)
+    p.drawRoundedRect(QRectF(s * .24, s * .24, s * .52, s * .52), s * .05, s * .05)
+
+
 def _draw_close(p, color, s):
     """关闭软件：向下收进托盘。
 
@@ -430,6 +443,20 @@ def _draw_close(p, color, s):
     p.drawLine(QPointF(s * 0.22, s * 0.84), QPointF(s * 0.78, s * 0.84))
     _solid(p, color)
     _poly(p, (s * 0.30, s * 0.50), (s * 0.70, s * 0.50), (s * 0.50, s * 0.72))
+
+
+def _draw_save(p, color, s):
+    """保存批注：磁盘轮廓，与设置齿轮明确区分。"""
+    _pen(p, color, s, .9)
+    path = QPainterPath(QPointF(s * .20, s * .16))
+    path.lineTo(s * .68, s * .16)
+    path.lineTo(s * .82, s * .30)
+    path.lineTo(s * .82, s * .84)
+    path.lineTo(s * .20, s * .84)
+    path.closeSubpath()
+    p.drawPath(path)
+    p.drawRect(QRectF(s * .32, s * .16, s * .28, s * .24))
+    p.drawRect(QRectF(s * .32, s * .55, s * .38, s * .29))
 
 
 def _draw_settings(p, color, s):
@@ -447,9 +474,77 @@ def _draw_settings(p, color, s):
         p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
 
 
+def _draw_menu(p, color, s):
+    _pen(p, color, s, .8)
+    for y in (.28, .50, .72):
+        p.drawLine(QPointF(s * .20, s * y), QPointF(s * .80, s * y))
+
+
+def _draw_appearance(p, color, s):
+    _pen(p, color, s, .75)
+    p.drawEllipse(QRectF(s * .16, s * .16, s * .68, s * .68))
+    _solid(p, color)
+    for x, y in ((.34, .34), (.60, .30), (.70, .52)):
+        p.drawEllipse(QRectF(s * (x - .055), s * (y - .055), s * .11, s * .11))
+    p.drawEllipse(QRectF(s * .32, s * .58, s * .22, s * .17))
+
+
+def _draw_layout(p, color, s):
+    _pen(p, color, s, .7)
+    p.drawRoundedRect(QRectF(s * .14, s * .18, s * .72, s * .64), s * .04, s * .04)
+    p.drawLine(QPointF(s * .38, s * .18), QPointF(s * .38, s * .82))
+    p.drawLine(QPointF(s * .38, s * .38), QPointF(s * .86, s * .38))
+
+
+def _draw_clock(p, color, s):
+    _pen(p, color, s, .75)
+    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
+    p.drawLine(QPointF(s * .50, s * .28), QPointF(s * .50, s * .52))
+    p.drawLine(QPointF(s * .50, s * .52), QPointF(s * .67, s * .63))
+
+
+def _draw_shield(p, color, s):
+    _pen(p, color, s, .75)
+    _poly(p, (s * .50, s * .12), (s * .82, s * .25), (s * .77, s * .61),
+          (s * .50, s * .88), (s * .23, s * .61), (s * .18, s * .25))
+    p.drawLine(QPointF(s * .34, s * .49), QPointF(s * .46, s * .61))
+    p.drawLine(QPointF(s * .46, s * .61), QPointF(s * .67, s * .37))
+
+
+def _draw_start(p, color, s):
+    _pen(p, color, s, .7)
+    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
+    _solid(p, color)
+    _poly(p, (s * .42, s * .32), (s * .70, s * .50), (s * .42, s * .68))
+
+
+def _draw_download(p, color, s):
+    _pen(p, color, s, .75)
+    p.drawLine(QPointF(s * .50, s * .14), QPointF(s * .50, s * .65))
+    p.drawLine(QPointF(s * .30, s * .46), QPointF(s * .50, s * .66))
+    p.drawLine(QPointF(s * .70, s * .46), QPointF(s * .50, s * .66))
+    p.drawLine(QPointF(s * .22, s * .82), QPointF(s * .78, s * .82))
+
+
+def _draw_info(p, color, s):
+    _pen(p, color, s, .75)
+    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
+    p.drawLine(QPointF(s * .50, s * .45), QPointF(s * .50, s * .70))
+    _solid(p, color)
+    p.drawEllipse(QRectF(s * .45, s * .27, s * .10, s * .10))
+
+
 # 图标名 → 绘制函数。main.py / app_lifecycle.py 只通过名字引用，改图形不影响调用方。
 # 未知名字会回退到「设置」图标：宁可显示一个已知形状，也不让按钮空白。
 _DRAWERS = {
+    "menu": _draw_menu,
+    "appearance": _draw_appearance,
+    "layout": _draw_layout,
+    "clock": _draw_clock,
+    "shield": _draw_shield,
+    "start": _draw_start,
+    "download": _draw_download,
+    "info": _draw_info,
     "logo": _draw_logo,
     "mouse": _draw_mouse_pointer,
     "pen": _draw_pen,
@@ -472,6 +567,8 @@ _DRAWERS = {
     "shape": _draw_shape,
     "line": _draw_line,
     "tools": _draw_tools,
+    "more": _draw_more,
+    "stop": _draw_stop,
     "folder": _draw_folder,
     "undo": _draw_undo,
     "redo": _draw_redo,
@@ -480,6 +577,7 @@ _DRAWERS = {
     "page_prev": _draw_page_prev,
     "page_next": _draw_page_next,
     "settings": _draw_settings,
+    "save": _draw_save,
     "close": _draw_close,
 }
 

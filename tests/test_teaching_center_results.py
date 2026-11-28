@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from PyQt6.QtCore import QProcess
+from process_assertions import assert_owned_runtime, wait_for_runtime_proof
 
 from teaching.bootstrap import practice_arguments
 from test_teaching_application import parent_coordinator, practice_request, until
@@ -88,6 +89,7 @@ original_commit = ApplicationTeachingHost.commit_chapter
 trace = {'pids': [], 'centers': 0}
 
 def record(self, stage):
+    trace.setdefault('ppids', []).append(os.getppid())
     trace['pids'].append(os.getpid())
     trace['stage'] = stage
     (self.request.paths.data_dir / 'center-proof.json').write_text(json.dumps(trace), encoding='utf-8')
@@ -172,9 +174,9 @@ def test_actual_same_process_center_return_switch_and_progress_ack(practice_requ
     until(lambda: coordinator.state_store.chapter_record('c01.second')['status'] == 'completed',
           diagnostic=lambda: (coordinator.session.phase, coordinator.session.last_error,
                               coordinator.state_store.snapshot()))
-    proof = json.loads((coordinator.session.paths.data_dir / 'center-proof.json').read_text(encoding='utf-8'))
+    proof = wait_for_runtime_proof(coordinator.session.paths.data_dir / 'center-proof.json', stage='second_complete')
     assert proof['stage'] == 'second_complete' and proof['centers'] == 2
-    assert len(set(proof['pids'])) == 1 and proof['pids'][0] == process.processId()
+    assert_owned_runtime(proof, process)
     assert coordinator.session.process is process and process.state() == QProcess.ProcessState.Running
     assert coordinator.session._token is token and coordinator.session.suspend.call_count == 1
     assert coordinator.session.restore.call_count == 0

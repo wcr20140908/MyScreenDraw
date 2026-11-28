@@ -38,7 +38,11 @@ class PageListWidget(QListWidget):
             return
         self._fitting_thumbnails = True
         try:
-            viewport = self.viewport().size()
+            # Use a stable scrollbar gutter even while the bar is hidden.
+            # Sizing from the current viewport creates a feedback loop: the
+            # bar narrows/shrinks thumbnails, then disappears, then returns.
+            viewport = self.maximumViewportSize()
+            viewport.setWidth(max(1, viewport.width() - self.verticalScrollBar().sizeHint().width()))
             caption = self.fontMetrics().height() + 12
             columns = max(1, viewport.width() // 230)
             cell_width = max(1, (viewport.width() - 1) // columns)

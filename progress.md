@@ -1,6 +1,9 @@
-﻿# Progress — 6.1.0
+# Progress — 6.1.0
+
+> 本页保留各日期的历史计划与执行记录，不作为当前状态。2026-11-28 的 6.4.0 候选、验证范围和未发布状态见[开发状态](docs/development-status.md)与[最终收尾](docs/release-closeout-6.4.0-2026-11-28.md)。历史授权和“当前”描述仅适用于其记录时点。
 
 ## 2026-10-05
+
 - Started from clean 6.0.1 checkout; inspected modules, tests and project persistence structure.
 - Prior goal turn classification: initial implementation turn; no previous goal work to assume.
 - Chosen incremental design recorded in task_plan.md; autonomous execution per user direction, no real-screen checks.
@@ -14,6 +17,7 @@
 - Work remaining includes background autosave/preview/settings, streaming exports/PDF pages, page actions/thumbnail caching, stroke benchmarks/caches, monitor/audio preferences, release verification/publish. Goal is active, not complete.
 
 ## 2026-10-05 continued implementation
+
 - Original full baseline completed: 1387 passed, 11 skipped, 1200 subtests in 902.55s (session 7236).
 - Integrated validated project/autosave atomic writers, replaced fake PNG fixture with real image. Focused document/persistence/autosave/updater run: 86 passed, 8 subtests in 5.37s.
 - Implemented background single-flight autosave with revision-keyed serialization, snapshot immutability, failure retry, generation guard, shutdown drain and redundant config-write avoidance.
@@ -25,6 +29,7 @@
 - Streaming export child still active; PNG/PDF integration, transactional PDF page import, recovery preview, stroke cache/benchmarks and final release still outstanding. All Qt runs use offscreen.
 
 ## 2026-10-05 export/import/recovery/cache checkpoint
+
 - Compression-by-magic fix verified: 54 passed, 17 subtests in 1.70s (persistence_610 + persistence_safety).
 - Export child received/reviewed/closed. Engine uses one rendered bitmap at a time; PNG atomic per page, PDF validated before commit; partial PDF is explicitly separate, original page numbers retained. Optional QtPdf import cannot break PNG or startup.
 - Integrated application-modal progress/cancel and explicit incomplete-export modal; SVG/EPS now use atomic per-page files and read-back checks too. Desktop progress is hidden while the existing capture path runs; tests mock capture and never grab real screens.
@@ -41,6 +46,7 @@
 - Sole active agent Galileo (01a10c9a-3ba5-7150-9001-698b437b7d0c) audits mutation/cache paths and may only write tests/test_mutation_audit_610.py. No build, version bump, commit or publication yet.
 
 ## 2026-10-05 finalization preparation
+
 - Mutation audit found a real coalesced-angle persistence bug: `push_undo` marks the first adjustment before mutation, but a coalesced second adjustment skipped revision invalidation. Reproduced RED, then mark after updating p2; 36 mutation/cache/async cases passed. Audit agent closed; no child remains active.
 - Full checkpoint 30518 completed early at 3 failures/5 errors/1188 passes/11 skips/1208 subtests in 270.07s. One failure was the now-fixed angle regression; seven source-introspection checks read shifted line numbers because source changed after that Python process imported main. Re-ran updater/settings on stable source: 85 passed, 13 subtests in 9.22s. Do not count the interrupted-source checkpoint as final evidence.
 - Version.py, Windows resources, build/publish guards and version assertions bumped to 6.1.0. READMEs/CHANGELOG clearly mark verification in progress and retain the actual published 6.0.1 download links until publication.
@@ -53,6 +59,7 @@
 - Extended that audit rather than weakening it: added autosave_interval_seconds, annotation_screen, timer_alarm_volume and page_copy_placement to both FIELDS and nondefault rich settings. Its existing fresh-start and per-field corrupt-sibling cases now exercise all four additions. Focused session 62200 is running before a clean build retry.
 
 ## 2026-10-06 resume
+
 - Previous goal turn classified as progress (source changes, regression proofs and build gate work), not a blocked turn.
 - Revalidated interrupted build: prior session 33207 is unknown; no Python/PyInstaller/MyScreenDraw process remains; build contains only release-source.json, dist and 6.1.0 archives/receipt are absent. No completed build can be claimed.
 - Started fresh frozen-source build session 14123 with durable log .ccgui/release610-build-20261006-095005.log. Source inputs remain unchanged while it runs.
@@ -68,6 +75,7 @@
 - Remote fetch succeeded; local HEAD and origin/main both remain 7c270d76deb62507e76c892eeffa53abcfb82e33. No remote modifications or release publication yet.
 
 ## 2026-10-06 changed test authorization and successful build
+
 - Latest explicit user instruction now requests extensive real-screen testing; this overrides the earlier offscreen-only wording still present in the quoted original goal. Keep isolated synthetic data, private screenshots and owned-window input; do not change Windows primary display or user project/config data.
 - Build session 14123 FINISHED with exit 0. Full frozen-source gate: 1484 passed, 7 skipped, 1208 subtests in 894.18 s. PyInstaller, staging offscreen UI smoke, ZIP validation/full extraction comparison and extracted offscreen UI smoke all passed; acceptance receipt sealed.
 - Artifact MyScreenDraw-v6.1.0-windows-x64.zip SHA256 b5613d7aa0f7088f0b064f7e97f26cbd2e5f1d5af4a8d325dfbbc62a68ad6e97; EXE SHA256 04e56dcbc604a88f5408aea86fd6c879ec268e8f13c155c60e65a8510119e92b; accepted source hash df896efc0f360b65aff4cf7ef566c8f628166d2205868dd0f527cdd064a54433.
@@ -84,6 +92,7 @@
 - Production inputs still match the accepted build; no application code changed during these extra native checks. New-feature native harness from Ohm remains pending review/execution.
 
 ## 2026-10-06 native new-feature testing found a real drag defect
+
 - Ohm returned tests/real_release_610.py and was closed. Parent review corrected harness version-prefix assertion, QStyle import ordering, timer-driven native drag (Qt uses a nested QDrag loop), output directory uniqueness and cleanup/log-handler lifetime. No child remains active.
 - Initial new-feature native run33614: 27/36 checks passed; recovery, unsaved Cancel/Discard, PDF success/incomplete/cancel dialogs and PDF import passed. Drag and combo checks failed. Diagnostic native events showed some harness targets were not visible: third thumbnail was offscreen, and nested preference controls had not been scrolled inside the viewport. No production combo defect established. Harness now uses visible hit-testable controls, centers scroll targets and allows popup animation to settle.
 - Holding a real drag at the thumbnail viewport edge exercised autoscroll and exposed a PRODUCTION failure: after the custom document reorder rebuilt the list, inherited QListWidget.startDrag performed MoveAction source-row cleanup again. List count then differed from document count while cached order remained equal, and refresh_page_thumbnails dereferenced a missing item.
@@ -93,6 +102,7 @@
 - Native new-feature rerun45587 is active, private output .ccgui/real610-features-fixed-drag-20261006. Prior failed diagnostics remain private; neither test screenshots nor logs should be committed.
 
 ## 2026-10-06 — final native drag and light-theme acceptance
+
 - Previous turn made progress: native dragMove/autoscroll repair and dark new-feature acceptance finished; no test/build process remained at resume (only unrelated Python services). Session45587 was an earlier failed attempt, not an active process.
 - PageListWidget now uses generic QAbstractItemView drag enter/move housekeeping and explicitly accepts its own MoveAction insertion, avoiding QListView IconMode free-position filtering. Combined with owned QDrag and stable IDs, native edge drag scrolls 0→379, changes order and retains all three rows. Final focused page-management suite: 15 passed (previous turn evidence).
 - Final native dark new-feature evidence: .ccgui/real610-features-final-dark-20261006/real-release-610.json, 37/37 true checks. Fresh native light run session32708 exited 0, 37/37 passed: .ccgui/real610-features-final-light-20261006/real-release-610.json. Qt external-WM_DESTROY diagnostics occurred only after runtime checks during owned-window teardown.
@@ -107,6 +117,7 @@
 - Anonymous remote-release lookup initially returned HTTP 403; diagnostic request then returned HTTP 404 with normal rate allowance. No v6.1.0 release was found; publication still must recheck atomically through create_release.ps1. No authentication data was printed or written.
 
 ## 2026-10-06 — final post-native-fix build
+
 - Session13237 completed with BUILD_EXIT_CODE=0: 1488 passed, 7 skipped, 1208 subtests passed in 921.37 seconds. Clean PyInstaller build, staging smoke, ZIP validation, extracted-file equality and extracted smoke all passed. Log: .ccgui/release610-build-20261006-111006.log.
 - Accepted ZIP SHA-256: 8c6c3b2fa048cb40884283b3d78ac1620c73af3d6842f01b46d6e15cc40ac81e; EXE SHA-256: 058477b3c7bd755c5fcce26a8d8c9bf2f3a6be7c65e98e42d18a263c0c6299e5; source SHA-256: e6f2711be79114f7c478c1ea8a8e15531ee31bb9e5beee5fdc22d9bddf7f5a27. This replaces the obsolete earlier build.
 - Current frozen document/restart gates started sequentially as session21081, isolated/offscreen. Authenticated repository check confirms push permission and no existing v6.1.0 release; credentials stayed in memory.
@@ -117,6 +128,7 @@
 - Pre-commit staged diff reported one cosmetic extra blank line at export_pipeline.py EOF (line 255); retained the exact accepted production source rather than rebuilding for nonfunctional whitespace. Trailing-space/indent whitespace checks excluding this allowed blank-at-EOF rule pass; source receipt still matches.
 
 ## 2026-10-06 — publication and anonymous acceptance
+
 - Committed/pushed all 56 intended files as bfd172c5d15546b7a8c4b0181d7821f55fe71646; clean-tree artifact/source/commit verification passed. No private evidence/runtime files were staged.
 - First publish attempt stopped on GitHub HTTP422 for nonexistent v6.1.0 commit reference (script expects404); a diagnostic output wrapper then hit GBK encoding. Authoritative audit found no draft/release and no active publisher. Created and normally pushed an annotated v6.1.0 tag at the accepted commit, verified via GitHub API. A transient git ls-remote TLS failure did not cause a force push or duplicate creation.
 - Rerun used UTF-8 parent output and redacted child capture; session58234 exited0 after draft asset upload/verification and publication. No source/build gate was altered.
@@ -135,6 +147,7 @@ GitCode合成预发布上传和匿名GET已成功，69字节SHA一致；原测�
 
 
 ## 2026-11-19 新增课堂工具批次（进行中）
+
 已派唯一子代理修复白板几何，主代理读取两款批注软件及ClassIsland/手写研究证据并准备统一设计。此前本轮界面与笔迹热点回归为375项及77个子测试通过，不代表本批新增功能已实施。
 
 LOGO固定40x40导致与主栏不齐，已恢复旧方向匹配尺寸且保留圆角修复；77项定向回归通过。白板几何代理已返回、审查与集成完成；原生实屏窗口无法被CUA枚举，未伪报交互通过，已关闭自有测试进程。用户再次授权并已派6.1 sol/xhigh独立实现software_guard及卡片UI，主线写集不重叠。
@@ -212,3 +225,67 @@ LOGO固定40x40导致与主栏不齐，已恢复旧方向匹配尺寸且保留�
 完整诊断4891项通过、12失败、11跳过、3770子测试通过，源码稳定；失败定位到两处测试边界并修正，最终相关范围224项及80子测试通过（8.05秒）。未再次全仓运行，完整诊断不能记为通过，各轮统计不累加。实际隔离验证包目录、重复ZIP、逐字节解压、离屏启动与EXE离线OCR通过，网络尝试0；本轮测试修正后193项构建输入与包摘要一致。
 
 详见 [11月22日进度](docs/development-progress-2026-11-22.md)。源码/测试留在工作区，只提交文档。未使用子代理、实屏、真实输入、签名、推送或发布；独立中文手写语料、其他产品身份和远端CI仍待完成。
+
+
+## 2026-11-24 — 恢复门禁并完成离屏回归
+
+恢复中断批次，确认最后的设置升级文件未完成。首项失败是旧软件安装身份预期与当前按进程名工作的迁移合同冲突；仅修正升级审计的明确迁移预期，保留其他字段严格断言。快速CI新增软件图标打包门禁和两项红绿回归，相关组合48项通过。
+
+同一源码检查点的229文件隔离离屏回归全部完成：5025项通过、11跳过、0失败、0错误，3773子测试通过；479项执行前后摘要一致。最后的升级审计394项通过。实际主包隔离副本结构、确定性ZIP、解压和两次离屏启动通过，收据为ci_validation_only，不签名或发布。
+
+本轮曾按用户授权观察原生设置/图标，随后用户要求“先别实屏”；自建实例已结束，不再截图或桌面输入，Tab/Enter/Esc/真实焦点/触控保持未验收。详见 [11月24日恢复验证进度](docs/development-progress-2026-11-24.md)。未使用子代理，未推送、发布或移动标签；gh不可调用，工单未同步。
+
+
+## 2026-11-24 — 源码与文档GitHub同步准备
+
+已按用户明确授权准备源码与文档同步；读取AGENTS及项目规则，全程不使用子代理或实屏。GitHub匿名API确认main仍是2026-10-29的a282730，本地12个提交未推送。当前479个源码/测试/构建输入与上轮完整验收快照一致。实际快速CI入口本轮506项通过、115子测试通过、0失败；正在补证CI同款单进程全仓门禁。候选与既有提交共156份文件敏感信息检查未命中凭据/私钥；两份研究文档的个人目录脱敏，原件仅留.git私有证据。未核实的PPT研究草稿及本地AGENTS不纳入暂存。
+
+默认开发解释器单进程全仓及32文件前缀组合均原生中止，Windows事件确认Qt6Core.dll/0xC0000409；诊断3文件组合也中止，但单独目标用例通过。未为此修改产品逻辑或删除测试。找到既有core-runtime隔离环境，逐项核对运行时、构建及CI三份锁文件完全一致且不含开发环境额外插件/可选OCR依赖；同一3文件组合102项通过，正在用该CI一致环境执行实际quick/full门禁。默认开发环境原生中止另留为环境/组合待调查，不冒充已修复。现有Git凭据具备workflow写权限，保留TLS校验、采用现有系统代理后git push --dry-run已通过。
+
+
+最新用户允许实屏，授权sol手掌擦及另一个PPT子代理，桌面测试由父线程串行管理、自建实例/合成课件。当前尚未实屏新功能验收。测试夹具补齐用例结束的自有Qt窗口释放，新增真实子进程两用例/类级共享窗口回归先失败后通过；生产逻辑未因测试中止而修改，32文件中止前缀正在复验。官方gh便携下载首次超时，尚未安装/同步工单；原令牌已真实核对包含workflow权限。
+
+
+## 2026-11-27 — PowerPoint 接入与离屏验收
+
+当前聊天已按上一聊天内容改名为“PowerPoint 双竖栏批注接入与离屏验收”。最新约束是不操作实屏、最多一个子代理；本轮实际未使用子代理，下方及此前实屏授权只作历史记录。
+
+补齐 PPT 打开时的软件保护后台扫描、目标选择、COM 断连/重连、预览比例、写盘失败恢复、文字编辑期间被动保存，以及次级白板入口恢复普通文档。快速 CI 616项及117子测试通过。最终234文件范围按5213个主用例ID核对：5206通过、7跳过、3775子测试通过，无未解决失败/错误；三个真实输入文件明确排除。该结果来自逐文件诊断及13个教学文件/394项设置升级的补跑，不是单次单进程全仓通过。教学测试修正了虚拟环境启动器归属和最终证明文件时序，保留原失败与超时证据。
+
+407份初始输入无漂移，最后只有测试改动；最终408份输入稳定，生产源码与冻结包一致。实际构建、包结构、确定性ZIP、逐字节解压及两次离屏启动通过，包未签名且仅用于CI验证。真实Office/实屏/键盘触控仍未验收，手掌擦未接入主画布。GitHub认证和#25只读核对成功，本轮未提交、推送、更新工单、签名或发布。详见 [11月27日进度](docs/development-progress-2026-11-27.md)。
+
+## 2026-11-27 — 批注恢复及用户报告的菜单/PPT接入缺陷
+
+新增15项恢复回归，修复另存为先发布身份后复制导致的半份批注、旧恢复副本覆盖最新输入、无重试入口、身份冲突被误清除及退出边界。相关304项/136子测试通过；快速CI首跑630通过、1项Windows临时目录清理失败，原日志保留；对应打包文件13项及同源码快速CI复跑631项/117子测试通过。没有修改打包逻辑或宣称瞬时清理失败根因已解决。
+
+用户随后通过Python实测反馈“菜单有动画但一半又回去、PPT还是原样”。确认运行当前main.py、依赖齐全，排除旧EXE推测。用本地COM绑定上下文复现真实PyIUnknown的`with obj at`格式不被识别；另两项复现空闲/重复PPT错误回调关闭普通菜单。修复身份地址解析和空闲断开的幂等边界，3项红测对应修复；相关94项以及用户实际Python解释器6项针对性验证通过，其中包含动画展开50毫秒时注入错误。
+
+最终实际快速CI637项/117子测试通过（127.73秒），9份改动文件摘要稳定。本增量改变了生产源码，上一冻结包与全仓汇总仅属历史检查点；EXE未重建，不操作实屏、不启动Office、不重启用户进程，未提交/推送/签名/发布。详细证据见 [11月27日进度](docs/development-progress-2026-11-27.md) 的新增章节。
+
+## 2026-11-27 — PPT紧凑图标、单列更多及本页动画进度
+
+后续已修复受限HWND读取和COM代理生命周期；用户确认Python重启后出现双竖栏。随后修正中文提示、透明子菜单、白板式缩略图总览和单列“更多”，该检查点快速CI652项/117子测试通过。
+
+按用户最新要求，主栏缩为40×196、按钮36×36纯图标；更多为64像素宽单列图标，修复主题内边距导致的裁切。底部仅上页/页码/下页，点页码打开总览，翻页条不透明度上限60%。后台原生GetClickIndex/GetClickCount随快照同步，以280毫秒动画填充整条翻页背景；表示步骤比例，非动画秒数。相同步骤不重启，后退回缩，换页重置；可选接口失败不影响批注连接。
+
+最终相关192项/40子测试、用户Python95项、实际快速CI669项/117子测试全部通过。只读核对本机Office类型库方法合同；离屏检查和动图使用合成内容。未操作实屏，真实Office动画与视觉仍待用户确认，EXE未重建。证据及边界见[11月27日进度](docs/development-progress-2026-11-27.md)末尾。
+
+后续紧凑化：PPT“更多”改为26～32像素自适应按钮、1像素间距、3像素外边距；无滚动时面板宽36～42像素。480/540/720逻辑像素屏高可完整显示14个入口，360屏高保留可达滚动。相关74项通过（17.14秒）且合成离屏图确认，未重跑全量快速CI，未操作实屏或重启程序。
+
+用户随后指出笔形颜色消失及两个设置外观。已接回两侧PPT主栏的笔形与颜色角标同步，补齐重试保存使用的`save`图标，避免未知图标回退为设置。7项新增故障先复现；修正验证中发现的经典主题字段边界后，UI/集成/笔形配置/配色/图标/菜单动画179项及40子测试通过（88.42秒），离屏图确认。具体失败与修复证据见11月27日进度末尾；未执行实屏操作或重启用户程序。
+
+用户要求检查PPT放映中的白板预览是否与PPT预览混用。新增7项离屏回归先4失败3通过：两个白板入口依赖放映前模式而误切换，隐藏白板列表强制刷新取到PPT实时页的名称/刷新标记。现明确进入白板，并在PPT拥有实时画布时阻止白板预览刷新。往返切换、页面UUID/SlideID、笔迹、导航命令、延迟图片及相同SlideID跨课件隔离均验证通过；未发现图片或批注串页。相关194项通过（50.20秒），证据`preview-isolation-*`见11月27日进度末尾。未操作实屏、未重启程序或重建EXE，未重跑全量快速CI。
+
+## 2026-11-28 — PPT模式切换与启动优化
+
+修复激光计时器/轨迹、记忆笔形、放大镜帧和菜单关闭残影跨模式残留；失败载入避免重复清理已恢复的工具。普通页面只保留宿主原生快照，不再额外序列化。PPT成功保存且未修改时跳过重复写盘，恢复页仍须落盘；补齐改色、撤销/重做、失败保存及恢复副本覆盖边界。JSON大小校验与写出格式一致，接近上限的保存和另存为复制可读回。
+
+两万线段最终离屏数据：重入约1.09～1.10秒，首次退出保存1.35秒，未修改退出0.23～0.25秒（此前约2秒）。Python启动独立进程交替各5次：核心中位数690.04→626.26毫秒，主题/配置136.74→66.79毫秒。减少重复样式下发和相同圆角重建；保留工具栏布局必需的样式刷新，修复优化期间捕获的缩放长文字裁切。
+
+较大范围首跑836项/346子测试通过、1项缩放失败；失败保留并补跑，不能当作全通过。PPT会话/集成与启动外观100项已在用户Python通过；最终源码相关228项通过（109.19秒），另有3项性能/内容保持测试通过，10份源码/测试摘要稳定。失败缩放在最终组合验证通过。证据详见[进度文档](docs/development-progress-2026-11-27.md)末尾。未操作实屏、未启动Office、未重启用户程序、未重建EXE、未提交/推送/签名/发布，未使用子代理。
+
+## 2026-11-28 — 设置菜单分层
+
+参考D盘ClassIsland安装资源中独立设置页与导航的组织方式，新增四组15页设置导航：宽屏左侧分组目录、窄屏顶部分类选择；分别记忆滚动位置，关闭重开保留当前页。计算器、手写识别与教学入口自动揭示所属页面，仍使用原有设置值和保存逻辑。修复长翻译文本高度不足、俄语页面宽度溢出，以及窗口跨屏后仍沿用旧尺寸的问题。
+
+主要改造后实际快速入口727项/117子测试、额外相关243项/347子测试通过，包含完整48章教学。跨屏收尾修改后99项/13子测试复验通过，最终8份输入摘要一致；保留全部失败和复验记录。详见[11月28日进度](docs/development-progress-2026-11-28.md)。本轮没有全仓完整回归、实屏操作、重启用户程序、重建EXE、改版本号、提交、推送、签名或发布，未使用子代理。

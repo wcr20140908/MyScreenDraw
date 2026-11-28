@@ -77,3 +77,31 @@ def isolated_offscreen_runtime(tmp_path_factory):
             yield
         finally:
             _dispose_offscreen_widgets(app)
+
+
+@pytest.fixture(autouse=True)
+def isolated_offscreen_widgets(isolated_offscreen_runtime):
+    """Release each case's Qt trees after its function fixtures have finished."""
+    if os.environ.get("QT_QPA_PLATFORM", "").split(":", 1)[0] != "offscreen":
+        yield
+        return
+
+    from PyQt6.QtWidgets import QApplication
+    from PyQt6 import sip
+    import main
+
+    app = QApplication.instance()
+    previous_windows = set(app.topLevelWidgets())
+    try:
+        yield
+    finally:
+        # Shared panels can also create parentless dialogs lazily during a case.
+        # Keep those with their owner; they are released at session teardown.
+        shared_panels = [window for window in previous_windows
+                         if isinstance(window, main.ControlPanel) and not sip.isdeleted(window)]
+        new_windows = set(app.topLevelWidgets()) - previous_windows
+        owned = {window for window in new_windows if not any(
+            panel.lifecycle._owns_window(window) for panel in shared_panels)}
+        # Function fixture locals are now released, so GC cannot defer their Qt
+        # callbacks/destructors to an unrelated test's allocator-heavy operation.
+        _dispose_offscreen_widgets(app, owned)

@@ -5,6 +5,7 @@ import sys
 from unittest.mock import Mock
 
 from PyQt6.QtCore import QProcess
+from process_assertions import assert_owned_runtime, wait_for_runtime_proof
 from teaching.bootstrap import practice_arguments
 from test_teaching_application import parent_coordinator,until
 from test_teaching_selection_process import ROOT,practice_request,BRIDGE as SELECTION_BRIDGE,CHAPTERS as SELECTION_CHAPTERS
@@ -178,10 +179,10 @@ def test_six_courses_202_steps_share_one_process_and_restore_once(parent_coordin
     until(lambda:all(coordinator.state_store.chapter_status(id)=='completed' for id in CHAPTERS)
           or coordinator.session.phase=='stopped', timeout=90000,diagnostic=diagnostic)
     assert all(coordinator.state_store.chapter_status(id)=='completed' for id in CHAPTERS), diagnostic()
-    proof=json.loads((coordinator.session.paths.data_dir/'formal-core-proof.json').read_text(encoding='utf-8'))
+    proof = wait_for_runtime_proof(coordinator.session.paths.data_dir / 'formal-core-proof.json')
     assert proof['completed']==list(CHAPTERS) and proof['all_complete']
     assert len(proof['steps'])==202 and proof['hold_elapsed']>=0.65
-    assert len(set(proof['pids']))==1 and proof['pids'][0]==process.processId()
+    assert_owned_runtime(proof, process)
     assert coordinator.session._token is token and coordinator.session.process is process
     assert coordinator.session.suspend.call_count==1 and coordinator.session.restore.call_count==0
     assert panel.canvas.document_signature()==original and panel._teaching_suspended

@@ -170,8 +170,9 @@ def has_touch():
         user32 = ctypes.windll.user32
         if user32.GetSystemMetrics(SM_MAXIMUMTOUCHES) > 0:
             return True
-        # 0x80 NID_READY | 0x40 NID_MULTI_INPUT | 0x02 NID_INTEGRATED_TOUCH
-        return bool(user32.GetSystemMetrics(SM_DIGITIZER) & 0xC2)
+        # NID_READY/NID_MULTI_INPUT can describe a pen-only digitizer.
+        # Only integrated/external TOUCH indicates a touch keyboard candidate.
+        return bool(user32.GetSystemMetrics(SM_DIGITIZER) & 0x03)
     except Exception:
         return False
 
@@ -220,9 +221,40 @@ def _showing(hwnd):
 
 def _find(window_class, title=None):
     try:
-        return ctypes.windll.user32.FindWindowW(window_class, title) or 0
+        find = ctypes.windll.user32.FindWindowW
+        find.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+        find.restype = wintypes.HWND
+        return find(window_class, title) or 0
     except Exception:
         return 0
+
+
+def _find_all(window_class, title=None):
+    """Find every matching surface, including hidden shell-owned duplicates.
+
+    TextInputHost can keep more than one CoreWindow with the same title. The
+    first one returned by FindWindowW need not be the visible input surface.
+    EnumWindows omits some shell surfaces, so walk FindWindowExW instead.
+    """
+    found = []
+    first = _find(window_class, title)
+    if first:
+        found.append(first)
+    try:
+        find = ctypes.windll.user32.FindWindowExW
+        find.argtypes = [wintypes.HWND, wintypes.HWND,
+                         wintypes.LPCWSTR, wintypes.LPCWSTR]
+        find.restype = wintypes.HWND
+        previous = first
+        while True:
+            hwnd = find(None, previous, window_class, title) or 0
+            if not hwnd or hwnd in found:
+                break
+            found.append(hwnd)
+            previous = hwnd
+    except Exception:
+        pass
+    return found
 
 
 def _candidates():
@@ -233,9 +265,7 @@ def _candidates():
         ("tabtip", TABTIP_WINDOW_CLASS, None),
         ("osk", OSK_WINDOW_CLASS, None),
     ):
-        hwnd = _find(cls, title)
-        if hwnd:
-            found.append((name, hwnd))
+        found.extend((name, hwnd) for hwnd in _find_all(cls, title))
     return found
 
 
@@ -430,14 +460,24 @@ def show_osk():
 
 def hide_backend(name):
     """Close one specific backend, leaving the other alone."""
+    if not launch_allowed():
+        return False
+    candidates = [(found, hwnd) for found, hwnd in _candidates() if found == name]
+    visible = [hwnd for _found, hwnd in candidates if _showing(hwnd)]
+    if not visible:
+        return False
+    # SC_CLOSE is handled by the legacy IPTip controller even when TextInputHost
+    # owns the visible surface. Its controller can be hidden or have zero area.
+    targets = list(visible)
+    if name == "tabtip":
+        targets.extend(hwnd for hwnd in _find_all(TABTIP_WINDOW_CLASS)
+                       if hwnd not in targets)
     closed = False
-    for found, hwnd in _candidates():
-        if found != name or not _showing(hwnd):
-            continue
+    for hwnd in targets:
         try:
-            ctypes.windll.user32.PostMessageW(
-                wintypes.HWND(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0)
-            closed = True
+            if ctypes.windll.user32.PostMessageW(
+                    wintypes.HWND(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0):
+                closed = True
         except Exception:
             continue
     return closed
@@ -529,17 +569,9 @@ def hide():
     # A toggle owed from an earlier request must not survive a dismissal, or it
     # would fire afterwards and put the keyboard back on screen by itself.
     _forget_toggle()
-    closed = False
-    for _name, hwnd in _candidates():
-        if not _showing(hwnd):
-            continue
-        try:
-            ctypes.windll.user32.PostMessageW(
-                wintypes.HWND(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0)
-            closed = True
-        except Exception:
-            continue
-    return closed
+    # Do not short-circuit: both visible backends need dismissal.
+    closed = [hide_backend(name) for name in ("tabtip", "osk")]
+    return any(closed)
 
 
 def launched_pids():
@@ -585,11 +617,13 @@ def _close_all_windows():
     left sitting on the desktop.
     """
     closed = []
+    if not launch_allowed():
+        return closed
     for name, hwnd in _candidates():
         try:
-            ctypes.windll.user32.PostMessageW(
-                wintypes.HWND(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0)
-            closed.append(name)
+            if ctypes.windll.user32.PostMessageW(
+                    wintypes.HWND(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0):
+                closed.append(name)
         except Exception:
             continue
     return closed

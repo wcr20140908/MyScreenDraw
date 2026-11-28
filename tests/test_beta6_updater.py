@@ -146,18 +146,16 @@ class Beta6UpdaterTests(unittest.TestCase):
             for name in ('data', 'exports'):
                 (package / name).mkdir()
             build = (ROOT / 'build.ps1').read_text(encoding='utf-8-sig')
-            start = build.index('$updateEntries =')
-            end = build.index('\n', build.index('Compress-Archive ', start))
-            block = build[start:end]
+            self.assertIn('portable_archive.py --source $package --output $candidateZip', build)
             for mutant in (False, True):
                 archive = Path(root) / ('bad.zip' if mutant else 'good.zip')
                 if mutant:
-                    # PowerShell 5.1 omits empty directories on this host. Seed a
-                    # harmless runtime marker so removing the exclusion is observable.
                     (package / 'data' / 'marker.txt').write_text('runtime')
-                command = "$package = '" + str(package) + "'; $candidateZip = '" + str(archive) + "'; "
-                command += block.replace(" | Where-Object { $_.Name -notin @('data', 'exports') }", '') if mutant else block
-                subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command], check=True, capture_output=True, timeout=30)
+                command = [sys.executable, '-B', str(ROOT / 'portable_archive.py'),
+                           '--source', str(package), '--output', str(archive)]
+                if not mutant:
+                    command.extend(('--exclude', 'data', '--exclude', 'exports'))
+                subprocess.run(command, check=True, capture_output=True, timeout=30)
                 if mutant:
                     with self.assertRaisesRegex(ValueError, 'unsafe_archive'):
                         main.validate_update_zip(str(archive))

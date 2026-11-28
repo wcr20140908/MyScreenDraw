@@ -4,6 +4,7 @@
 The owner invalidates after in-place geometry/style edits. Replaced/shortened
 lists are detected independently. No pixel surfaces or cross-page copies live here.
 """
+from bisect import bisect_left, bisect_right, insort
 from dataclasses import dataclass, field
 import math
 from PyQt6.QtCore import QPointF, QRectF
@@ -43,6 +44,10 @@ class StrokeGeometryCache:
         self.tail = None
         self.commands = []
         self._next_part_order = 0
+        self._source_orders = []
+        self._object_commands = {}
+        self._cell_rows = {}
+        self._cell_ys = []
         self.groups = {}
         self.object_bounds = {}
         self._cells = {}
@@ -84,6 +89,8 @@ class StrokeGeometryCache:
                                         index=len(self.commands))
                 self.commands.append(command)
                 self._index_command(command)
+            self._object_commands.setdefault(segment["id"], set()).add(command.index)
+            self._source_orders.append(self._next_part_order)
             command.parts.append((self._next_part_order, segment))
             self._next_part_order += 1
             # Preserve the original selection margin semantics, including normal
@@ -121,6 +128,19 @@ class StrokeGeometryCache:
             return None
         return tuple((x,y) for x in range(left,right+1) for y in range(top,bottom+1))
 
+    def _remove_cell_entry(self, cell, index):
+        bucket = self._cells[cell]
+        bucket.discard(index)
+        if bucket:
+            return
+        del self._cells[cell]
+        x, y = cell
+        row = self._cell_rows[y]
+        row.pop(bisect_left(row, x))
+        if not row:
+            del self._cell_rows[y]
+            self._cell_ys.pop(bisect_left(self._cell_ys, y))
+
     def _index_command(self, command):
         index = command.index
         cells = self._covered_cells(command.clip_bounds)
@@ -131,31 +151,97 @@ class StrokeGeometryCache:
             self._wide_commands.discard(index)
         else:
             for cell in previous:
-                bucket = self._cells[cell]
-                bucket.discard(index)
-                if not bucket:
-                    del self._cells[cell]
+                self._remove_cell_entry(cell, index)
         self._command_cells[index] = cells
         if cells is None:
             self._wide_commands.add(index)
         else:
             for cell in cells:
-                self._cells.setdefault(cell,set()).add(index)
+                if cell not in self._cells:
+                    self._cells[cell] = set()
+                    x, y = cell
+                    if y not in self._cell_rows:
+                        self._cell_rows[y] = []
+                        insort(self._cell_ys, y)
+                    insort(self._cell_rows[y], x)
+                self._cells[cell].add(index)
+
+    def _query_cells(self, rect):
+        cells = self._covered_cells(rect)
+        if cells is not None:
+            yield from cells
+            return
+        # A zoomed-out viewport may cover millions of empty cells. Seek occupied
+        # rows/columns instead of confusing a large query with a wide command.
+        left, right = math.floor(rect.left() / self.CELL_SIZE), math.floor(rect.right() / self.CELL_SIZE)
+        top, bottom = math.floor(rect.top() / self.CELL_SIZE), math.floor(rect.bottom() / self.CELL_SIZE)
+        for y in self._cell_ys[bisect_left(self._cell_ys, top):bisect_right(self._cell_ys, bottom)]:
+            row = self._cell_rows[y]
+            for x in row[bisect_left(row, left):bisect_right(row, right)]:
+                yield x, y
 
     def segments_in_rect(self, rect):
         """Return local stroke parts in source order, including interleaved strokes."""
         parts = [part for command in self.visible_commands(rect) for part in command.parts]
         return [segment for _, segment in sorted(parts, key=lambda part: part[0])]
 
-    def discard_segments(self, segments, removed, grouped_styles, ink_radius):
-        """Keep unaffected paths/index entries after an eraser deletes source parts."""
+    def segments_for_object(self, object_id):
+        parts = (part for index in self._object_commands.get(object_id, ())
+                 for part in self.commands[index].parts)
+        return [segment for _, segment in sorted(parts, key=lambda part: part[0])]
+
+    def indexed_segments(self, segments):
+        """Positions of local parts for undo, without scanning distant source ink."""
+        wanted = {id(segment) for segment in segments}
+        indices = {index for object_id in {segment["id"] for segment in segments}
+                   for index in self._object_commands.get(object_id, ())}
+        return sorted((bisect_left(self._source_orders, order), segment)
+                      for index in indices for order, segment in self.commands[index].parts
+                      if id(segment) in wanted)
+
+    def remove_segments(self, segments, removed, grouped_styles, ink_radius):
+        """Delete only hit parts, retaining unrelated paths and source identity."""
         removed_parts = {id(segment) for segment in removed}
         affected_ids = {segment['id'] for segment in removed}
-        affected = [command for command in self.commands
-                    if command is not None and command.segment['id'] in affected_ids]
-        remaining = sorted((part for command in affected for part in command.parts
-                            if id(part[1]) not in removed_parts), key=lambda part: part[0])
-        order = {id(segment): index for index, segment in remaining}
+        indices = sorted({index for object_id in affected_ids
+                          for index in self._object_commands.get(object_id, ())})
+        affected = [self.commands[index] for index in indices]
+        remaining, positions = [], []
+        for command in affected:
+            for order, segment in command.parts:
+                if id(segment) in removed_parts:
+                    positions.append(bisect_left(self._source_orders, order))
+                else:
+                    remaining.append((order, segment))
+        remaining.sort(key=lambda part: part[0])
+        # Slice deletion moves references in C; it neither visits nor clones
+        # every distant segment in Python on each eraser sample.
+        ranges = []
+        for position in sorted(positions):
+            if ranges and position == ranges[-1][1]:
+                ranges[-1] = (ranges[-1][0], position + 1)
+            else:
+                ranges.append((position, position + 1))
+        for start, end in reversed(ranges):
+            del segments[start:end]
+            del self._source_orders[start:end]
+        dirty = self._rebuild_objects(affected_ids, affected, remaining, grouped_styles, ink_radius)
+        self.source = segments
+        self.count = len(segments)
+        self.tail = segments[-1] if segments else None
+        return dirty
+
+    def refresh_objects(self, segments, object_ids, grouped_styles, ink_radius):
+        """Refresh finished pen widths without invalidating distant geometry."""
+        self.sync(segments, grouped_styles, ink_radius)
+        indices = sorted({index for object_id in object_ids
+                          for index in self._object_commands.get(object_id, ())})
+        affected = [self.commands[index] for index in indices]
+        remaining = sorted((part for command in affected for part in command.parts),
+                           key=lambda part: part[0])
+        return self._rebuild_objects(object_ids, affected, remaining, grouped_styles, ink_radius)
+
+    def _rebuild_objects(self, affected_ids, affected, remaining, grouped_styles, ink_radius):
         dirty = QRectF()
         for command in affected:
             dirty = dirty.united(command.clip_bounds)
@@ -165,20 +251,19 @@ class StrokeGeometryCache:
                 self._wide_commands.discard(command.index)
             else:
                 for cell in cells:
-                    bucket = self._cells[cell]
-                    bucket.remove(command.index)
-                    if not bucket:
-                        del self._cells[cell]
+                    self._remove_cell_entry(cell, command.index)
             if command.path is not None:
                 segment = command.segment
                 del self.groups[(segment['id'], segment.get('style'), bool(segment.get('marker')))]
-        # Reuse sync's path/gap/bounds logic, but only for strokes actually hit.
+        for object_id in affected_ids:
+            self._object_commands.pop(object_id, None)
         rebuilt = StrokeGeometryCache()
         rebuilt.sync([segment for _, segment in remaining], grouped_styles, ink_radius)
         for previous, command in zip(affected, rebuilt.commands):
             command.index = previous.index
-            command.parts = [(order[id(segment)], segment) for _, segment in command.parts]
+            command.parts = [(remaining[order][0], segment) for order, segment in command.parts]
             self.commands[command.index] = command
+            self._object_commands.setdefault(command.segment['id'], set()).add(command.index)
             self._index_command(command)
             dirty = dirty.united(command.clip_bounds)
         self.groups.update(rebuilt.groups)
@@ -188,19 +273,15 @@ class StrokeGeometryCache:
             else:
                 self.object_bounds.pop(object_id, None)
         self.parts_processed += rebuilt.parts_processed
-        self.source = segments
-        self.count = len(segments)
-        self.tail = segments[-1] if segments else None
         return dirty
 
     def visible_commands(self, clip):
         """Cull before painting; surviving first parts determine alpha/z order."""
-        cells = None if clip is None else self._covered_cells(clip)
-        if cells is None:
+        if clip is None:
             candidates = range(len(self.commands))
         else:
             candidates = set(self._wide_commands)
-            for cell in cells:
+            for cell in self._query_cells(clip):
                 candidates.update(self._cells.get(cell, ()))
         self.query_candidates = len(candidates)
         commands = (self.commands[index] for index in candidates)

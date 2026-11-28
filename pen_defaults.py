@@ -318,8 +318,9 @@ class PenDefaultsEditor(QWidget):
         self.option_controls = {}
 
         actions = QHBoxLayout()
-        self.save_button = QPushButton(self._text("save"), self)
-        self.capture_button = QPushButton(self._text("capture"), self)
+        from wrapping_controls import WrappingButton
+        self.save_button = WrappingButton(self._text("save"), self)
+        self.capture_button = WrappingButton(self._text("capture"), self)
         self.capture_button.setEnabled(canvas is not None)
         actions.addWidget(self.save_button)
         actions.addWidget(self.capture_button)

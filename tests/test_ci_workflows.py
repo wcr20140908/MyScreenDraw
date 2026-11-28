@@ -62,3 +62,46 @@ def test_ci_outputs_are_gitignored_and_uploads_exclude_extracted_runtime():
     upload = data["jobs"]["frozen"]["steps"][-1]["with"]["path"]
     assert "extracted" not in upload and "validation.json" in upload
     assert "unsigned-validation.zip" in upload
+
+
+
+def test_quick_selection_supports_baseline_and_requires_tests_for_new_modules(tmp_path):
+    import pytest
+    from scripts.ci_quick_tests import BASE_TESTS, FEATURE_TESTS, selected_tests
+    for relative in BASE_TESTS:
+        file = tmp_path / relative
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("", encoding="utf-8")
+    assert selected_tests(tmp_path) == list(BASE_TESTS)
+    module, test = FEATURE_TESTS[0]
+    (tmp_path / module).write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="test"):
+        selected_tests(tmp_path)
+    (tmp_path / test).write_text("", encoding="utf-8")
+    assert test in selected_tests(tmp_path)
+
+
+def test_ci_frozen_tool_has_no_dependency_on_uncommitted_packaging_policy():
+    text = (ROOT / "scripts/ci_frozen_smoke.py").read_text(encoding="utf-8")
+    assert "from packaging_policy" not in text
+
+
+def test_quick_includes_software_icon_packaging_gate():
+    from scripts.ci_quick_tests import selected_tests
+
+    assert "tests/test_software_guard_packaging.py" in selected_tests(ROOT)
+
+
+def test_quick_requires_packaging_gate_when_software_icons_land(tmp_path):
+    import pytest
+    from scripts.ci_quick_tests import BASE_TESTS, selected_tests
+
+    for relative in BASE_TESTS:
+        source = tmp_path / relative
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("", encoding="utf-8")
+    (tmp_path / "software_guard_icons.py").write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="Feature module has no CI test"):
+        selected_tests(tmp_path)
+    (tmp_path / "tests/test_software_guard_packaging.py").write_text("", encoding="utf-8")
+    assert "tests/test_software_guard_packaging.py" in selected_tests(tmp_path)

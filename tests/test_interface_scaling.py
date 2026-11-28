@@ -25,6 +25,7 @@ config = root / "config.json"
 import main
 import i18n
 import toolbar_windows
+from wrapping_controls import WrappingButton, WrappingCheckBox
 
 for name, path in {
     "DATA_DIR": root / "data",
@@ -58,7 +59,7 @@ screen = QRect(0, 0, round(1920 / scale), round(1080 / scale))
 # Qt's offscreen plugin exposes a fixed 800x800 screen. Substitute only the
 # platform screen boundary; every widget, layout, font, icon, and grab below is
 # a real production Qt object rendered with the real process scale factor.
-toolbar_windows._available_rect = lambda _widget=None: QRect(screen)
+toolbar_windows._available_rect = lambda _widget=None, **_kwargs: QRect(screen)
 main.ControlPanel.screen_geometry = lambda _self, *_widgets: QRect(screen)
 main.track_event = lambda *_args, **_kwargs: None
 main.setup_logging = lambda: None
@@ -149,6 +150,10 @@ for orientation in ("portrait", "landscape"):
         "settings_button": rendered(settings_button),
         "settings_hint": rendered(hint),
         "settings_horizontal_overflow": horizontal_overflow,
+        "settings_wrapped_labels_fit": all(
+            widget.height() >= widget.heightForWidth(widget.width())
+            for widget in panel.settings_scroll.widget().findChildren((WrappingButton, WrappingCheckBox))
+            if widget.isVisible()),
         "button_font_height": settings_button.fontMetrics().height(),
         "hint_font_height": hint.fontMetrics().height(),
         "button_icon_size": [settings_button.iconSize().width(), settings_button.iconSize().height()],
@@ -257,6 +262,7 @@ def test_toolbar_logo_settings_and_submenu_fit_both_orientations(scale_probes):
             assert result["attached"]
             assert all(result["contained"].values()), result["contained"]
             assert result["settings_horizontal_overflow"] == 0
+            assert result["settings_wrapped_labels_fit"]
             assert result["settings"]["logical"][0] >= 300
 
 
@@ -271,7 +277,9 @@ def test_text_icons_and_complete_widgets_use_the_native_qt_factor(scale_probes):
             assert not result["button_icon_is_null"]
             assert result["button_icon_size"] == [20, 20]
             assert result["button_text"]
-            assert result["button_text_fits"]
+            assert result["button_text_fits"], (
+                percentage, orientation, result["button_text"],
+                result["button_text_advance"], result["button_contents_width"])
             assert result["hint_text"]
             assert result["hint_word_wrap"]
             assert result["button_font_height"] == baseline[orientation]["button_font_height"]

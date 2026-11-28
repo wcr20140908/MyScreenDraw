@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # C08 text data only; tuple order: zh, en, fr, es, de, ru, ko, ja.
+
 # 62 values, including teaching_group_files; 496 fully expanded strings.
 
 FILE_COPY = {
@@ -624,3 +625,9 @@ FILE_COPY = {
         "必須手順を終えたら「次の手順」でこの章の完了を確認します。章の切り替えや終了は自動では行われません。チュートリアルセンターで別の章を選ぶか、「チュートリアルを終了」で元の作業に戻れます。スキップは完了に数えません。",
     ),
 }
+
+# Saving-health guidance belongs to the existing recovery chapter.
+_RECOVERY_HEALTH_NOTES = ('保存状态在设置 → 系统与维护 → 数据保存状态查看。出现失败提示时先保留当前内容、检查目录，再重试保存；不要把失败当成已备份。', 'Check Settings → System and maintenance → Data saving status. After a failure, retain current content, check the folder and retry; failure is not a completed backup.', 'Consultez Paramètres → Système et maintenance → État de sauvegarde. En cas d’échec, gardez le contenu, vérifiez le dossier puis réessayez ; un échec ne constitue pas une sauvegarde.', 'Consulta Ajustes → Sistema y mantenimiento → Estado de guardado. Si falla, conserva el contenido, revisa la carpeta y reintenta; un fallo no equivale a una copia guardada.', 'Unter Einstellungen → System und Wartung → Speicherstatus prüfen. Bei Fehlern Inhalt behalten, Ordner prüfen und erneut speichern; ein Fehler ist keine Sicherung.', 'Проверьте Настройки → Система и обслуживание → Состояние сохранения. При ошибке сохраните текущее содержимое, проверьте папку и повторите; ошибка не означает готовую копию.', '설정 → 시스템 및 유지 관리 → 데이터 저장 상태에서 확인하세요. 실패 시 현재 내용을 유지하고 폴더를 확인한 후 다시 저장하세요. 실패는 백업 완료가 아닙니다.', '設定 → システムと保守 → データ保存状態を確認します。失敗時は現在の内容を保ち、フォルダーを確認して再試行してください。失敗はバックアップ完了ではありません。')
+FILE_COPY["teaching_c08_recovery_done_body"] = tuple(
+    original + " " + note for original, note in zip(
+        FILE_COPY["teaching_c08_recovery_done_body"], _RECOVERY_HEALTH_NOTES))

@@ -5,7 +5,7 @@
 from PyQt6.QtWidgets import (QWidget, QPushButton, QToolButton, QVBoxLayout, QHBoxLayout,
                              QGridLayout, QFrame, QLabel, QApplication)
 from PyQt6.QtCore import Qt, QSize, QRect, pyqtSignal, QPoint
-from PyQt6.QtGui import QCursor, QFontMetrics, QIcon
+from PyQt6.QtGui import QCursor, QFontMetrics, QGuiApplication, QIcon
 import logging
 
 logger = logging.getLogger(__name__)
@@ -17,22 +17,30 @@ BUTTON_WIDTH = 56
 BUTTON_HEIGHT = 44
 BUTTON_HEIGHT_MIN = 28      # 再矮图标和文字就叠在一起了
 BUTTON_WIDTH_MAX = 160      # 完整容纳德语等较长文案；横版通过增加行数收进屏幕
-LOGO_THICKNESS = 40         # 竖版 LOGO 的高度 / 横版 LOGO 的宽度
+LOGO_THICKNESS = 40         # LOGO 短边：竖版与工具栏同宽，横版与工具栏同高
 LOGO_GAP = 2                # LOGO 与工具栏之间的缝
 
 
-def _available_rect(widget):
-    """widget 所在屏幕的可用区（不含任务栏）；屏幕拿不到时退回主屏。"""
-    screen = None
-    try:
-        screen = widget.screen()
-    except Exception:
-        screen = None
+def _available_rect(widget, *, screen=None, point=None):
+    """逻辑屏幕边界：白板覆盖任务栏，普通模式只使用桌面可用区。"""
+    owner = getattr(widget, "_geometry_owner", widget)
+    canvas = getattr(owner, "canvas", None) or owner
+    whiteboard = bool(getattr(canvas, "whiteboard_mode", False))
+    anchor = getattr(widget, "_geometry_anchor", widget)
+    if screen is None:
+        try:
+            # 拖动时 Qt 的 screen() 归属可能尚未更新，先按全局逻辑坐标选屏。
+            screen = QGuiApplication.screenAt(
+                point if point is not None else anchor.frameGeometry().center())
+            if screen is None:
+                screen = anchor.screen()
+        except Exception:
+            screen = None
     if screen is None:
         screen = QApplication.primaryScreen()
     if screen is None:
-        return QRect(0, 0, 1920, 1040)
-    return screen.availableGeometry()
+        return QRect(0, 0, 1920, 1080 if whiteboard else 1040)
+    return screen.geometry() if whiteboard else screen.availableGeometry()
 
 
 def clamp_point_into(x, y, w, h, area):
@@ -65,6 +73,7 @@ class LogoWindow(QWidget):
         self._dragging = False
         self._press_pos = None
         self._icon_size = 32
+        self._theme_args = None
 
         # 布局
         layout = QVBoxLayout(self)
@@ -88,19 +97,26 @@ class LogoWindow(QWidget):
         logger.info("[LogoWindow] Initialized with QPushButton")
 
     def set_size(self, width, height):
-        """LOGO 尺寸跟着工具栏走：竖版与工具栏同宽，横版与工具栏同高。
-
-        两个窗口一宽一窄就是「宽度不一致、奇丑」的来源，所以尺寸不在这里自己决定，
-        由主面板在工具栏每次重排后同步过来。图标按短边缩放并留出边框。
-        """
+        """调整 LOGO 尺寸，按短边缩放图标并重新约束圆角。"""
         width = max(24, int(width))
         height = max(24, int(height))
         if (width, height) == (self.width(), self.height()) and self.logo_btn.width() == width:
             return
+        if self._theme_args is not None:
+            # Polish the old stylesheet before shrinking an as-yet hidden button.
+            # Otherwise Qt can cache its original radius through the first show.
+            self.logo_btn.ensurePolished()
         self.setFixedSize(width, height)
         self.logo_btn.setFixedSize(width, height)
         self._icon_size = max(16, min(32, min(width, height) - 8))
         self.logo_btn.setIconSize(QSize(self._icon_size, self._icon_size))
+        if self._theme_args is not None:
+            self.apply_theme(*self._theme_args)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._theme_args is not None:
+            self.apply_theme(*self._theme_args)
 
     def icon_size(self):
         return self._icon_size
@@ -129,7 +145,7 @@ class LogoWindow(QWidget):
                     if self._dragging:
                         new_pos = event.globalPosition().toPoint() - self._drag_offset
                         x, y = clamp_point_into(new_pos.x(), new_pos.y(), self.width(), self.height(),
-                                                _available_rect(self))
+                                                _available_rect(self, point=event.globalPosition().toPoint()))
                         new_pos = QPoint(x, y)
                         self.move(new_pos)
                         self.position_changed.emit(new_pos)
@@ -169,7 +185,9 @@ class LogoWindow(QWidget):
             opacity: 不透明度
             logo_icon: 可选的LOGO图标（QIcon），如果提供则更新按钮图标
         """
-        self.setStyleSheet(f"""
+        self._theme_args = (theme, radius, opacity, logo_icon)
+        radius = max(0, min(int(radius), min(self.width(), self.height()) // 2))
+        stylesheet = f"""
             QWidget {{
                 background-color: transparent;
             }}
@@ -186,7 +204,9 @@ class LogoWindow(QWidget):
             QPushButton#LogoButton:pressed {{
                 background-color: {theme['accent']};
             }}
-        """)
+        """
+        if self.styleSheet() != stylesheet:
+            self.setStyleSheet(stylesheet)
         self.setWindowOpacity(opacity / 100.0)
 
         # 更新按钮图标
@@ -327,6 +347,10 @@ class ToolbarWindow(QWidget):
         self._relayout_buttons()
 
     def _main_buttons(self):
+        order = getattr(self, 'button_order', None)
+        if order is not None:
+            return [self.icon_buttons[key] for key in order
+                    if key in self.icon_buttons and key not in self.WB_KEYS]
         # 白板入口按钮排在主区末尾：白板控制区紧跟在它下方，关闭按钮再排在最底。
         buttons = [btn for key, btn in self.icon_buttons.items() if key not in self.WB_KEYS]
         entry = self.icon_buttons.get("whiteboard")
@@ -370,9 +394,10 @@ class ToolbarWindow(QWidget):
         else:
             # 长翻译会把单颗按钮撑宽。按需继续增加行数，直到 LOGO 与工具栏的组合
             # 能放进当前逻辑屏宽；200% 缩放的 1080p 只有 960 个逻辑像素。
-            limit = avail.width() - LOGO_THICKNESS - LOGO_GAP
             visible = max(1, sum(1 for btn in self._main_buttons() if not btn.isHidden()))
-            while self.width() > limit and self._main_rows < visible:
+            limit = avail.width() - LOGO_THICKNESS - LOGO_GAP
+            while (self.width() > limit
+                   and self._main_rows < visible):
                 self._main_rows += 1
                 self._place_buttons()
                 self._fit_to_content()
@@ -382,8 +407,8 @@ class ToolbarWindow(QWidget):
         for grid in (self.icon_grid, self.icon_grid_tail, self.icon_wb_grid):
             while grid.count():
                 grid.takeAt(0)
-        main_buttons = self._main_buttons()
-        wb_buttons = self._wb_buttons()
+        main_buttons = [button for button in self._main_buttons() if not button.isHidden()]
+        wb_buttons = [button for button in self._wb_buttons() if not button.isHidden()]
         # 白/黑板切换紧跟在「进入/退出白板」按钮后面：竖版在它下方，横版在它右侧。
         entry = self.icon_buttons.get("whiteboard")
         split_at = main_buttons.index(entry) + 1 if entry in main_buttons else len(main_buttons)
@@ -453,7 +478,7 @@ class ToolbarWindow(QWidget):
         self._relayout_buttons()
 
     def clamp_into_screen(self):
-        """整栏收进当前屏幕可用区：竖版不许伸到任务栏下面，横版不许伸出右边。"""
+        """整栏收进当前模式的逻辑屏幕边界。附着整组限位由主面板完成。"""
         area = _available_rect(self)
         x, y = clamp_point_into(self.x(), self.y(), self.width(), self.height(), area)
         if (x, y) != (self.x(), self.y()):
@@ -462,7 +487,7 @@ class ToolbarWindow(QWidget):
         return False
 
     def logo_size_for(self):
-        """与本栏匹配的 LOGO 尺寸：竖版同宽、横版同高。"""
+        """保持原分体比例：竖版同宽、横版同高；圆角另按短边约束。"""
         if self.orientation == "portrait":
             return self.width(), LOGO_THICKNESS
         return LOGO_THICKNESS, self.height()

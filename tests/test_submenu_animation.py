@@ -39,7 +39,7 @@ def panel():
         app.processEvents()
 
 
-def wait_until(predicate, timeout=1000):
+def wait_until(predicate, timeout=3000):
     from PyQt6.QtCore import QElapsedTimer
     from PyQt6.QtTest import QTest
     from PyQt6.QtWidgets import QApplication

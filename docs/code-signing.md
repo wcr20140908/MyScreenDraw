@@ -1,10 +1,13 @@
 # Code signing and update integrity
 
-The 6.3.0 build does not apply Windows Authenticode signatures to MyScreenDraw.exe. Its package manifest continues to record signature: none. The Ed25519 signature on update metadata is a separate mechanism.
+As of November 28, 2026, the local 6.4.0 candidate is not Authenticode-signed and has no signed update descriptor or formal release receipt. Its validation metadata says `ci_validation_only`; it has not been uploaded or published. See the [candidate evidence](release-closeout-6.4.0-2026-11-28.md).
+
+The previously published 6.3.0 EXE is also not Authenticode-signed, but its accepted release has a separate Ed25519-signed update descriptor. `signature: none` in the package manifest describes the executable signing status, not the existence of an update descriptor.
 
 ## What the update checks establish
 
-- Both GitHub and GitCode publish identical accepted ZIP bytes, a ZIP SHA-256 file and MyScreenDraw-v6.3.0-update.json.
+- The recorded 6.3.0 release on GitHub and GitCode has identical accepted ZIP bytes, a ZIP SHA-256 file, and `MyScreenDraw-v6.3.0-update.json`.
+- A future authorized 6.4.0 release must generate `MyScreenDraw-v6.4.0-update.json` from its accepted formal package and receipt. Renaming the local candidate or writing a checksum does not provide this evidence.
 - The client verifies the descriptor with its embedded Ed25519 public key. The signed manifest binds version/tag, exact ZIP name, size and SHA-256, executable SHA-256 and the accepted source commit.
 - Downloads are checked against the signed size and hash. Archive paths, member limits, required executable, package manifest and executable hash are checked locally before installation.
 - A maintainer signs only a package that already has a valid build receipt. The private key stays outside tracked source and release output; account credentials are not embedded in the client.

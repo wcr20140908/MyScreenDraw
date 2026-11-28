@@ -5,6 +5,7 @@ import sys
 from unittest.mock import Mock
 
 from PyQt6.QtCore import QProcess
+from process_assertions import assert_owned_runtime, wait_for_runtime_proof
 from teaching.bootstrap import practice_arguments
 from test_teaching_application import parent_coordinator, until
 from test_teaching_project_process import ROOT, practice_request, BRIDGE as EIGHT_BRIDGE, CHAPTERS as EIGHT_CHAPTERS
@@ -90,11 +91,11 @@ def test_nine_courses_307_steps_share_one_process_and_restore_once(parent_coordi
                 stderr.read_text(encoding='utf-8', errors='replace')[-5000:] if stderr.exists() else '')
     until(lambda: all(coordinator.state_store.chapter_status(id) == 'completed' for id in CHAPTERS),
           timeout=140000, diagnostic=diagnostic)
-    proof = json.loads((coordinator.session.paths.data_dir / 'formal-core-proof.json').read_text(encoding='utf-8'))
+    proof = wait_for_runtime_proof(coordinator.session.paths.data_dir / 'formal-core-proof.json')
     assert proof['completed'] == list(CHAPTERS) and proof['all_complete']
     assert len(proof['steps']) == 307 and proof['media_resized'] and proof['media_pages_isolated']
     assert proof['media_notices'] == 2
-    assert len(set(proof['pids'])) == 1 and proof['pids'][0] == process.processId()
+    assert_owned_runtime(proof, process)
     assert coordinator.session._token is token and coordinator.session.process is process
     assert coordinator.session.suspend.call_count == 1 and coordinator.session.restore.call_count == 0
     assert panel.canvas.document_signature() == original and panel._teaching_suspended

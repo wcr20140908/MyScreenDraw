@@ -204,12 +204,15 @@ def test_post_show_suppression_handles_reused_and_recreated_hwnds(handles):
               place_under_ceiling=Mock())
     panel = SimpleNamespace(canvas=SimpleNamespace(winId=lambda: 999),
                             _unreachable_topmost=set(), floating_stack=lambda: [],
+                            _promote_floating_tool=Mock(), bind_topmost_stack=Mock(),
                             _bound_key=(999, 123))
     widget = SimpleNamespace(isVisible=lambda: True, winId=lambda: handles[0])
     for hwnd in handles:
         widget.winId = lambda: hwnd
         ns["raise_floating"](panel, widget)
     assert [c.args[0] for c in ns["mark_tool_window"].call_args_list] == list(handles)
+    assert panel.bind_topmost_stack.call_count == len(handles)
+    ns["LOGGER"].debug.assert_not_called()
 
 
 def test_qt_popup_without_owner_rebind_keeps_its_taskbar_policy():
@@ -219,11 +222,14 @@ def test_qt_popup_without_owner_rebind_keeps_its_taskbar_policy():
               enforce_topmost_order=Mock(return_value=(False, None, set())),
               place_under_ceiling=Mock())
     panel = SimpleNamespace(canvas=SimpleNamespace(winId=lambda: 999),
-                            _unreachable_topmost=set(), floating_stack=lambda: [])
+                            _unreachable_topmost=set(), floating_stack=lambda: [],
+                            _promote_floating_tool=Mock(), bind_topmost_stack=Mock())
     widget = SimpleNamespace(isVisible=lambda: True, winId=lambda: 123)
     ns["raise_floating"](panel, widget, bind_owner=False)
     ns["mark_tool_window"].assert_not_called()
     ns["set_window_owner"].assert_not_called()
+    panel.bind_topmost_stack.assert_not_called()
+    ns["LOGGER"].debug.assert_not_called()
 
 
 @pytest.mark.parametrize("stage", ["initialize", "create", "hrinit"])

@@ -25,6 +25,7 @@ from .transport import TeachingConnection
 from .session_view import PracticeProgressView, require_transaction_id
 from .toolbox_actions import (TOOLBOX_EVENTS, TOOLBOX_TARGETS, toolbox_bindings, reveal_toolbox_target)
 from .interface_actions import (INTERFACE_EVENTS, INTERFACE_TARGETS, interface_bindings, reveal_interface_target)
+from .feature_actions import FEATURE_EVENTS, FEATURE_TARGETS, feature_bindings, reveal_feature
 
 # Grow this manifest only alongside a real, verified business adapter/target.
 APPLICATION_TARGETS = frozenset({
@@ -53,7 +54,7 @@ APPLICATION_TARGETS = frozenset({
     'text.structure.sub', 'text.structure.sqrt', 'text.structure.sum', 'text.structure.int',
     'selection.width', 'selection.color', 'settings.autosave_preset', 'settings.autosave_custom',
     'settings.view_fit', 'settings.view_home',
-}) | TOOLBOX_TARGETS | INTERFACE_TARGETS
+}) | TOOLBOX_TARGETS | INTERFACE_TARGETS | FEATURE_TARGETS
 APPLICATION_EVENTS = frozenset({
     'ink.committed', 'ink.erased', 'project.saved', 'mode.changed', 'tool.changed',
     'pen.color_changed', 'pen.width_changed', 'history.undone', 'history.redone',
@@ -70,7 +71,7 @@ APPLICATION_EVENTS = frozenset({
     'text.box_created', 'text.edit_started', 'text.changed', 'text.edit_finished',
     'text.formatted', 'formula.inserted', 'formula.slot_changed', 'formula.cursor_moved',
     'symbols.opened', 'media.imported', 'unsaved.decision', 'settings.autosave_changed', 'settings.autosave_custom_opened',
-}) | TOOLBOX_EVENTS | INTERFACE_EVENTS
+}) | TOOLBOX_EVENTS | INTERFACE_EVENTS | FEATURE_EVENTS
 
 
 APPLICATION_HINT_TOPICS = {
@@ -561,8 +562,11 @@ class ApplicationTeachingHost(QObject):
                          'aids.reset': lambda: self.panel.btn_aid_reset})
         bindings.update(toolbox_bindings(self.panel))
         bindings.update(interface_bindings(self.panel))
+        bindings.update(feature_bindings(self.panel))
         for target_id, resolver in bindings.items():
-            if target_id in TOOLBOX_TARGETS:
+            if target_id in FEATURE_TARGETS:
+                reveal = lambda target_id=target_id: reveal_feature(self.panel, target_id)
+            elif target_id in TOOLBOX_TARGETS:
                 reveal = lambda target_id=target_id: reveal_toolbox_target(self.panel, target_id)
             elif target_id in INTERFACE_TARGETS:
                 reveal = lambda target_id=target_id: reveal_interface_target(self.panel, target_id)
@@ -793,6 +797,7 @@ class ApplicationTeachingHost(QObject):
     def _reveal_geometry_settings(self):
         self.panel.close_thumbnail_panel()
         self.panel.open_settings_panel()
+        self.panel.settings_scroll.ensureWidgetVisible(self.panel.btn_settings_smart)
 
     def _reveal_page_rail(self):
         self.panel.update_whiteboard_ui()
@@ -811,6 +816,7 @@ class ApplicationTeachingHost(QObject):
     def _reveal_page_settings(self):
         self.panel.close_thumbnail_panel()
         self.panel.open_settings_panel()
+        self.panel.settings_scroll.ensureWidgetVisible(self.panel.document_preferences)
 
     def _reveal_autosave_settings(self, custom=False):
         self.panel.close_thumbnail_panel()
@@ -819,6 +825,10 @@ class ApplicationTeachingHost(QObject):
             self.panel.open_settings_panel()
         preferences = self.panel.document_preferences
         widget = preferences.interval_custom if custom else preferences.interval_combo
+        # Showing the custom spinbox invalidates nested height-for-width
+        # layouts. Settle only layout events before using its final position;
+        # processing arbitrary events here could reenter the teaching action.
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
         self.panel.settings_scroll.ensureWidgetVisible(widget)
 
     def _symbol_target(self, entry):
@@ -832,6 +842,15 @@ class ApplicationTeachingHost(QObject):
         return None
 
     def _input_helpers(self, target_id):
+        if target_id == 'calculator.expression':
+            widget = getattr(self.panel, 'calculator_widget', None)
+            if widget is None or sip.isdeleted(widget) or widget.mode != 'scientific':
+                return ()
+            # The keypad edits the highlighted field. Keep committing and the
+            # angle prerequisite gated to their own lesson steps.
+            return tuple(button for key, button in widget.scientific_buttons.items()
+                         if key not in ('equals', 'angle') and not sip.isdeleted(button)
+                         and button.isVisible())
         # Launching the keyboard is an input aid, not a completed lesson action.
         # Permit only that button, never the whole text panel or its Done action.
         if (not target_id or not (target_id.startswith('text.') or target_id == 'canvas.ink')
@@ -862,6 +881,7 @@ class ApplicationTeachingHost(QObject):
     def _reveal_settings(self):
         self.panel.open_settings_panel()
         self.panel.pen_defaults_editor.set_current_key('pen')
+        self.panel.settings_scroll.ensureWidgetVisible(self.panel.pen_defaults_editor)
 
     def _busy(self):
         canvas = self.panel.canvas
@@ -1035,6 +1055,8 @@ class ApplicationTeachingHost(QObject):
                     elif control == 'pause' or not resume:
                         self.presenter.pause()
                     else:
+                        from .feature_fixtures import activate_feature_practice
+                        activate_feature_practice(self.panel)
                         self.presenter.resume()
             if (publish and not self._closed and not hidden and self._hidden_token is None
                     and self._center_end_control not in ('pause', 'hide')
@@ -1070,6 +1092,8 @@ class ApplicationTeachingHost(QObject):
             self.panel.handle_file_click()
 
     def _prepare_fixture(self, fixture):
+        from .feature_fixtures import reset_feature_practice, prepare_feature_fixture
+        reset_feature_practice(self.panel)
         self._example_ids.clear()
         self._example_snapshot, self._example_bounds = None, ()
         self._obstacle_snapshot, self._obstacle_rects = None, ()
@@ -1112,6 +1136,7 @@ class ApplicationTeachingHost(QObject):
         prepare_toolbox_fixture(self.panel, fixture, self.request.paths)
         from .interface_fixtures import prepare_interface_fixture
         prepare_interface_fixture(self.panel, fixture, self.request.paths)
+        prepare_feature_fixture(self.panel, fixture, self.request.paths)
 
     def activate(self):
         if self._closed or not self.context.ui_active:
@@ -1159,6 +1184,8 @@ class ApplicationTeachingHost(QObject):
         if self._hidden_token is not None:
             self.panel.lifecycle.restore_after_teaching(self._hidden_token)
             self._hidden_token = None
+        from .feature_fixtures import activate_feature_practice
+        activate_feature_practice(self.panel)
         self.presenter.resume()
         if (was_paused and self.presenter.engine.phase == 'running'
                 and prior_step == (self.presenter.engine.chapter_id, self.presenter.engine.current_step_id)):
@@ -1190,6 +1217,8 @@ class ApplicationTeachingHost(QObject):
     def close(self):
         if self._closed:
             return
+        from .feature_fixtures import reset_feature_practice
+        reset_feature_practice(self.panel)
         self._dispose_windows = [window for window in QApplication.topLevelWidgets()
                                  if not sip.isdeleted(window) and self.panel.lifecycle._owns_window(window)]
         self._closed = True

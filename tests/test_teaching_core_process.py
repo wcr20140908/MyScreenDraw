@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from PyQt6.QtCore import QProcess
+from process_assertions import assert_owned_runtime, wait_for_runtime_proof
 
 from runtime_paths import RuntimePaths
 from teaching.bootstrap import PracticeRequest, practice_arguments
@@ -49,6 +50,7 @@ progress_original = ApplicationTeachingHost._record_progress
 center_original = ApplicationTeachingHost.accept_center
 
 def record(self, stage):
+    trace.setdefault('ppids', []).append(os.getppid())
     trace['pids'].append(os.getpid()); trace['stage'] = stage
     (self.request.paths.data_dir / 'formal-core-proof.json').write_text(json.dumps(trace), encoding='utf-8')
 
@@ -225,10 +227,10 @@ def test_formal_six_chapters_complete_in_one_process_and_restore_original(parent
                 stderr.read_text(encoding='utf-8', errors='replace')[-3000:] if stderr.exists() else '')
     until(lambda: all(coordinator.state_store.chapter_record('c01.' + name)['status'] == 'completed'
                       for name in CHAPTERS), timeout=30000, diagnostic=diagnostic)
-    proof = json.loads((coordinator.session.paths.data_dir / 'formal-core-proof.json').read_text(encoding='utf-8'))
+    proof = wait_for_runtime_proof(coordinator.session.paths.data_dir / 'formal-core-proof.json')
     assert proof['stage'] == 'all_complete' and proof['completed'] == ['c01.' + name for name in CHAPTERS]
     assert proof['centers'] == 6 and proof['pause_requested'] and proof['resume_requested']
-    assert len(set(proof['pids'])) == 1 and proof['pids'][0] == process.processId()
+    assert_owned_runtime(proof, process)
     assert coordinator.session.process is process and coordinator.session._token is token
     assert coordinator.session.suspend.call_count == 1 and coordinator.session.restore.call_count == 0
     assert panel.canvas.document_signature() == original and panel._teaching_suspended

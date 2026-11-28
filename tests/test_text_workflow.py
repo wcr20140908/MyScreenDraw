@@ -926,9 +926,13 @@ class RestackTests(WorkflowCase):
 
     def test_the_main_panel_is_last_in_the_stack(self):
         self.make_box()
+        self.panel.set_ui_mode("icon", persist=False)
+        self.panel.logo_window.show()
+        self.panel.toolbar_window.show()
         stack = self.panel.floating_stack()
-        self.assertIs(stack[-1], self.panel,
+        self.assertIs(stack[-1], self.panel.logo_window,
                       "主面板不在最下，任何临时浮窗都会被它压住")
+        self.assertLess(stack.index(self.panel.text_panel), stack.index(self.panel.toolbar_window))
 
     def test_the_text_panel_outranks_the_select_panel(self):
         self.make_box()
@@ -1028,6 +1032,9 @@ class RestackTests(WorkflowCase):
         and rewrites only when wrong (blind SetWindowPos every 500 ms was the whiteboard
         flicker). The audit must still see the full chain, text panel first, canvas last."""
         self.make_box()
+        self.panel.set_ui_mode("icon", persist=False)
+        self.panel.logo_window.show()
+        self.panel.toolbar_window.show()
         seen = []
         original = self.main.enforce_topmost_order
         self.main.enforce_topmost_order = lambda chain, **kw: (seen.append(list(chain)), (False, None, []))[1]
@@ -1039,7 +1046,8 @@ class RestackTests(WorkflowCase):
         chain = seen[-1]
         self.assertEqual(chain[0], int(self.panel.text_panel.winId()), "文字面板不在链顶")
         self.assertEqual(chain[-1], int(self.canvas.winId()), "画布不在链底")
-        self.assertIn(int(self.panel.winId()), chain)
+        self.assertIn(int(self.panel.logo_window.winId()), chain)
+        self.assertIn(int(self.panel.toolbar_window.winId()), chain)
 
     def test_clicking_a_symbol_group_restacks_immediately(self):
         """等下一拍心跳就是用户看到的那一下「闪」。"""

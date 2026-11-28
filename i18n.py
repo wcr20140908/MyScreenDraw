@@ -33,6 +33,33 @@ SUPPORTED = {
 
 # 顺序：zh, en, fr, es, de, ru, ko, ja
 _BASE = {
+    'settings_categories': ('设置分类', 'Settings categories', 'Catégories des réglages', 'Categorías de ajustes', 'Einstellungskategorien', 'Категории настроек', '설정 분류', '設定の分類'),
+    'settings_sidebar_collapse': ('收起左侧菜单', 'Collapse sidebar', 'Replier le menu latéral', 'Contraer el menú lateral', 'Seitenleiste einklappen', 'Свернуть боковое меню', '왼쪽 메뉴 접기', 'サイドメニューを折りたたむ'),
+    'settings_sidebar_expand': ('展开左侧菜单', 'Expand sidebar', 'Déplier le menu latéral', 'Expandir el menú lateral', 'Seitenleiste ausklappen', 'Развернуть боковое меню', '왼쪽 메뉴 펼치기', 'サイドメニューを展開'),
+    'settings_group_interface': ('界面', 'Interface', 'Interface', 'Interfaz', 'Oberfläche', 'Интерфейс', '인터페이스', 'インターフェース'),
+    'settings_group_writing': ('书写与工具', 'Writing & tools', 'Écriture et outils', 'Escritura y herramientas', 'Schreiben und Werkzeuge', 'Письмо и инструменты', '필기 및 도구', '筆記とツール'),
+    'settings_group_classroom': ('课堂', 'Classroom', 'Classe', 'Aula', 'Unterricht', 'Урок', '수업', '授業'),
+    'settings_group_system': ('系统与维护', 'System & maintenance', 'Système et maintenance', 'Sistema y mantenimiento', 'System und Wartung', 'Система и обслуживание', '시스템 및 유지 관리', 'システムと保守'),
+    'settings_general': ('通用', 'General', 'Général', 'General', 'Allgemein', 'Общие', '일반', '全般'),
+    'settings_pen_defaults': ('默认笔形', 'Pen defaults', 'Stylets par défaut', 'Plumas predeterminadas', 'Stiftvorgaben', 'Настройки перьев', '펜 기본값', 'ペンの既定値'),
+    'settings_protection': ('软件保护', 'Software protection', 'Protection logicielle', 'Protección de software', 'Softwareschutz', 'Защита программ', '소프트웨어 보호', 'ソフトウェア保護'),
+    'settings_handwriting': ('手写识别', 'Handwriting recognition', 'Reconnaissance manuscrite', 'Reconocimiento de escritura', 'Handschrifterkennung', 'Распознавание рукописи', '필기 인식', '手書き認識'),
+    'settings_classisland': ('ClassIsland 联动', 'ClassIsland integration', 'Intégration ClassIsland', 'Integración ClassIsland', 'ClassIsland-Integration', 'Интеграция ClassIsland', 'ClassIsland 연동', 'ClassIsland 連携'),
+    'settings_startup': ('启动', 'Startup', 'Démarrage', 'Inicio', 'Start', 'Запуск', '시작', '起動'),
+    'settings_updates': ('更新', 'Updates', 'Mises à jour', 'Actualizaciones', 'Updates', 'Обновления', '업데이트', '更新'),
+    'ppt_mouse': ('鼠标', 'Mouse', 'Souris', 'Ratón', 'Maus', 'Мышь', '마우스', 'マウス'),
+    'ppt_more': ('更多', 'More', 'Plus', 'Más', 'Mehr', 'Ещё', '더 보기', 'その他'),
+    'ppt_end': ('结束放映', 'End show', 'Terminer', 'Terminar', 'Beenden', 'Завершить', '쇼 종료', '上映終了'),
+    'ppt_preview': ('预览', 'Preview', 'Aperçu', 'Vista previa', 'Vorschau', 'Просмотр', '미리 보기', 'プレビュー'),
+    'ppt_slide': ('幻灯片', 'Slide', 'Diapositive', 'Diapositiva', 'Folie', 'Слайд', '슬라이드', 'スライド'),
+    'ppt_presentations': ('PPT 演示', 'PPT presentations', 'Présentations PPT', 'Presentaciones PPT', 'PPT-Präsentationen', 'Презентации PPT', 'PPT 프레젠테이션', 'PPT プレゼンテーション'),
+    'ppt_choose_target': ('选择放映', 'Choose show', 'Choisir un diaporama', 'Elegir presentación', 'Vorführung wählen', 'Выбрать показ', '쇼 선택', '上映を選択'),
+    'ppt_return_board': ('返回白板', 'Return to board', 'Retour au tableau', 'Volver a la pizarra', 'Zur Tafel', 'К доске', '보드로 돌아가기', 'ボードに戻る'),
+    'ppt_retry_save': ('重试保存批注', 'Retry saving ink', 'Réessayer d’enregistrer les annotations', 'Reintentar guardar anotaciones', 'Anmerkungen erneut speichern', 'Повторить сохранение заметок', '주석 저장 재시도', '注釈の保存を再試行'),
+    'ppt_ink_retry_needed': ('批注保存或恢复未完成，请重试', 'Ink saving or recovery is incomplete; retry', 'Enregistrement ou récupération des annotations incomplet ; réessayez', 'El guardado o la recuperación de anotaciones no se completó; reintente', 'Speichern oder Wiederherstellen der Anmerkungen unvollständig; erneut versuchen', 'Сохранение или восстановление заметок не завершено; повторите попытку', '주석 저장 또는 복구가 완료되지 않았습니다. 다시 시도하세요', '注釈の保存または復旧が未完了です。再試行してください'),
+    'ppt_unavailable': ('无法连接放映，请重新选择', 'Show unavailable; select again', 'Diaporama indisponible ; sélectionnez à nouveau', 'Presentación no disponible; seleccione otra vez', 'Vorführung nicht verfügbar; erneut wählen', 'Показ недоступен; выберите снова', '쇼에 연결할 수 없습니다. 다시 선택하세요', '上映に接続できません。再選択してください'),
+    'ppt_ink_save_failed': ('批注暂未保存，已保留可恢复副本', 'Ink not saved; a recovery copy is retained', 'Annotations non enregistrées ; copie de récupération conservée', 'Anotaciones no guardadas; copia recuperable conservada', 'Tinte nicht gespeichert; Wiederherstellungskopie vorhanden', 'Заметки не сохранены; копия для восстановления оставлена', '주석을 저장하지 못했습니다. 복구 사본을 보관했습니다', '注釈は未保存です。復旧用コピーを保持しています'),
+
     'settings_document': ('项目与教学', 'Document & classroom', 'Document et classe', 'Documento y aula', 'Dokument und Unterricht', 'Документ и урок', '문서 및 수업', '文書と授業'),
     'preserve_original_images': ('保留原图', 'Keep original images', 'Conserver les images originales', 'Conservar imágenes originales', 'Originalbilder behalten', 'Сохранять исходные изображения', '원본 이미지 유지', '元の画像を保持'),
     'preserve_original_images_hint': ('擦除和清空保留原图；关闭后可调整图片。', 'Erase or clear annotations while keeping images. Turn off to edit images.', 'Effacez les annotations en conservant les images. Désactivez pour modifier les images.', 'Borra las anotaciones y conserva las imágenes. Desactiva para editar imágenes.', 'Beim Radieren und Leeren bleiben Bilder erhalten. Zum Bearbeiten ausschalten.', 'При стирании и очистке изображения остаются. Отключите для их изменения.', '지우기와 전체 지우기에서 이미지를 유지합니다. 이미지를 편집하려면 끄세요.', '消去や全消去でも画像を保持します。画像の編集時はオフにしてください。'),
@@ -141,6 +168,7 @@ _BASE = {
     "first_page": ("此是第一页", "This is the first page", "C’est la première page", "Esta es la primera página", "Dies ist die erste Seite", "Это первая страница", "첫 페이지입니다", "最初のページです"),
     "last_page": ("此是最后一页", "This is the last page", "C’est la dernière page", "Esta es la última página", "Dies ist die letzte Seite", "Это последняя страница", "마지막 페이지입니다", "最後のページです"),
     "delete_page": ("删除", "Delete", "Supprimer", "Eliminar", "Löschen", "Удалить", "삭제", "削除"),
+    "delete_named_page_confirm": ("确定删除页面“{name}”？此操作不可撤销。", "Delete page “{name}”? This cannot be undone.", "Supprimer la page « {name} » ? Cette action est irréversible.", "¿Eliminar la página «{name}»? No se puede deshacer.", "Seite „{name}“ löschen? Dies kann nicht rückgängig gemacht werden.", "Удалить страницу «{name}»? Это действие нельзя отменить.", "‘{name}’ 페이지를 삭제할까요? 이 작업은 취소할 수 없습니다.", "ページ「{name}」を削除しますか？この操作は取り消せません。"),
     "delete_page_confirm": ("确定删除第 {index} 页？此操作不可撤销。", "Delete page {index}? This cannot be undone.", "Supprimer la page {index} ? Cette action est irréversible.", "¿Eliminar la página {index}? No se puede deshacer.", "Seite {index} löschen? Dies kann nicht rückgängig gemacht werden.", "Удалить страницу {index}? Это действие нельзя отменить.", "{index} 페이지를 삭제할까요? 이 작업은 취소할 수 없습니다.", "{index} ページを削除しますか？この操作は取り消せません。"),
     "whiteboard": ("进入白板", "Whiteboard", "Tableau blanc", "Pizarra", "Whiteboard", "Доска", "화이트보드", "ホワイトボード"),
     "exit_whiteboard": ("退出白板", "Exit Whiteboard", "Quitter le tableau", "Salir de pizarra", "Whiteboard beenden", "Выйти с доски", "화이트보드 종료", "ホワイトボード終了"),
@@ -883,6 +911,8 @@ from teaching.measurement_copy import MEASUREMENT_COPY
 _BASE.update(MEASUREMENT_COPY)
 from teaching.export_copy import EXPORT_COPY
 _BASE.update(EXPORT_COPY)
+from teaching.feature_copy import FEATURE_COPY as TEACHING_FEATURE_COPY
+_BASE.update(TEACHING_FEATURE_COPY)
 
 from appearance_copy import APPEARANCE_COPY
 _BASE.update(APPEARANCE_COPY)
@@ -895,6 +925,14 @@ _BASE.update({
     "never_prompt_autosave_recovery": ("启动时永不提示恢复自动保存", "Never prompt to restore autosave at startup", "Ne jamais proposer la restauration automatique au démarrage", "Nunca preguntar si restaurar autoguardado al iniciar", "Beim Start nie nach Autosave-Wiederherstellung fragen", "Не предлагать восстановление автосохранения при запуске", "시작 시 자동 저장 복원을 묻지 않기", "起動時に自動保存の復元を確認しない"),
     "never_prompt_autosave_recovery_hint": ('自动保存仍开启；可从“文件 → 恢复自动保存”手动恢复。', 'Autosave stays on. Restore from File → Recover autosave.', 'L’enregistrement auto reste actif. Restaurer : Fichier → Récupérer la sauvegarde.', 'El guardado automático sigue activo. Restaure desde Archivo → Recuperar autoguardado.', 'Automatisches Speichern bleibt aktiv. Wiederherstellen: Datei → Autospeicherung wiederherstellen.', 'Автосохранение работает. Восстановление: Файл → Восстановить автосохранение.', '자동 저장은 계속됩니다. 파일 → 자동 저장 복원에서 복원할 수 있습니다.', '自動保存は継続します。「ファイル → 自動保存を復元」から復元できます。'),
 })
+
+from feature_copy import FEATURE_COPY
+_BASE.update(FEATURE_COPY)
+from classisland_capture_copy import CAPTURE_COPY
+_BASE.update(CAPTURE_COPY)
+
+from interface_layout_copy import INTERFACE_LAYOUT_COPY
+_BASE.update(INTERFACE_LAYOUT_COPY)
 
 # 每个条目都必须给全 8 种语言：漏一个就在导入时炸掉，而不是在课堂上显示成英文 key。
 for _key, _values in _BASE.items():

@@ -840,9 +840,15 @@ class SettingsPlacementTests(_PanelCase):
                             screen.center().y() - self.panel.height() // 2)
             self.app.processEvents()
             sp = self._open()
+            self.panel.settings_scroll.ensureWidgetVisible(self.panel.btn_check_update)
             scroll = self.panel.settings_scroll
             bar = scroll.verticalScrollBar()
-            content = scroll.widget().sizeHint().height()
+            # Wrapped labels depend on the available width. The unconstrained
+            # size hint can be much taller even when all content already fits.
+            widget = scroll.widget()
+            content = (widget.heightForWidth(scroll.viewport().width()) if widget.hasHeightForWidth()
+                       else widget.sizeHint().height())
+            content = max(content, widget.minimumSizeHint().height())
             if content > scroll.viewport().height():
                 # 光看 bar.maximum() 抓不住毛病：把竖向滚动条设成 ScrollBarAlwaysOff，
                 # Qt 照样维护 maximum、setValue 照样能滚——代码滚得动，手滚不动。

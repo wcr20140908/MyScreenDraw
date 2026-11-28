@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
+import zlib
 import sys
 import zipfile
 
@@ -12,12 +14,47 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 import release_artifact as artifact
-from packaging_policy import SUPPORTED_QTBASE_TRANSLATIONS
-from portable_archive import create_archive
+from startup_preferences import LANGUAGE_NAMES
+SUPPORTED_QTBASE_TRANSLATIONS = frozenset(
+    f"qtbase_{'zh_cn' if language == 'zh' else language}.qm" for language in LANGUAGE_NAMES)
+QT_REQUIRED = (
+    "_internal/PyQt6/Qt6/plugins/platforms/qwindows.dll",
+    "_internal/PyQt6/Qt6/plugins/platforms/qoffscreen.dll",
+    "_internal/PyQt6/Qt6/bin/Qt6Network.dll",
+    "_internal/PyQt6/Qt6/bin/Qt6Pdf.dll",
+    "_internal/PyQt6/Qt6/bin/Qt6Svg.dll",
+    "_internal/PyQt6/Qt6/bin/opengl32sw.dll",
+)
+
+
+def create_archive(source, output, excludes=()):
+    # CI remains runnable before pending release-packager changes are committed.
+    # This unsigned archive is validation evidence, not the official release ZIP.
+    if sys.version_info[:2] != (3, 11) or zlib.ZLIB_VERSION != "1.3.1" or zlib.ZLIB_RUNTIME_VERSION != "1.3.1":
+        raise RuntimeError("CI archive requires Python 3.11 and zlib 1.3.1")
+    source, output = Path(source).resolve(), Path(output).resolve()
+    if output.exists() or output == source or output.is_relative_to(source):
+        raise ValueError("Use a fresh archive outside its source")
+    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for path in sorted(source.rglob("*"), key=lambda p: p.relative_to(source).as_posix()):
+            relative = path.relative_to(source)
+            if relative.parts[0] in excludes:
+                continue
+            artifact.safe_path(path, source)
+            if not path.is_file():
+                continue
+            info = zipfile.ZipInfo(relative.as_posix(), date_time=(1980,1,1,0,0,0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info._compresslevel = 9
+            with path.open("rb") as stream, archive.open(info, "w") as target:
+                shutil.copyfileobj(stream, target, 1024*1024)
 
 
 def required_payload():
-    return tuple(name for name in artifact.REQUIRED_FILES if name != "RELEASE-MANIFEST.json")
+    translations = tuple("_internal/PyQt6/Qt6/translations/"+name.replace("zh_cn", "zh_CN") for name in sorted(SUPPORTED_QTBASE_TRANSLATIONS))
+    return tuple(dict.fromkeys(tuple(name for name in artifact.REQUIRED_FILES if name != "RELEASE-MANIFEST.json") + QT_REQUIRED + translations))
 
 
 def validation_manifest(version, executable_hash):

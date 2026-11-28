@@ -13,7 +13,8 @@
     "courses/c10.json",
     "courses/c11.json",
     "courses/c12.json",
-    "courses/c13.json"
+    "courses/c13.json",
+    "courses/c14.json"
   ],
   "fixtures": {
     "core.interface": "fixtures/core.interface.msd",
@@ -63,7 +64,13 @@
     "interface.c13.layout_theme": "fixtures/interface.c13.layout_theme.msd",
     "interface.c13.monitor_audio": "fixtures/interface.c13.monitor_audio.msd",
     "interface.c13.lifecycle": "fixtures/interface.c13.lifecycle.msd",
-    "interface.c13.system": "fixtures/interface.c13.system.msd"
+    "interface.c13.system": "fixtures/interface.c13.system.msd",
+    "features.c14.ppt_ink": "fixtures/features.c14.ppt_ink.msd",
+    "features.c14.ppt_pages": "fixtures/features.c14.ppt_pages.msd",
+    "features.c14.background": "fixtures/features.c14.background.msd",
+    "features.c14.ocr": "fixtures/features.c14.ocr.msd",
+    "features.c14.classisland": "fixtures/features.c14.classisland.msd",
+    "features.c14.profiles": "fixtures/features.c14.profiles.msd"
   },
   "groups": [
     {
@@ -106,7 +113,8 @@
       "courses": [
         "c11",
         "c12",
-        "c13"
+        "c13",
+        "c14"
       ]
     }
   ]

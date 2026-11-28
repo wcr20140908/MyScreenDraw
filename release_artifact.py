@@ -18,18 +18,53 @@ import zipfile
 import zlib
 
 SOURCE_REQUIRED = ('main.py', 'version.py', 'version_info.txt', 'MyScreenDraw.spec',
-                   'build.ps1', 'create_release.ps1', 'release_artifact.py', 'LICENSE',
+                   'build.ps1', 'create_release.ps1', 'release_artifact.py',
+                   'packaging_policy.py', 'portable_archive.py', 'LICENSE',
                    'THIRD_PARTY_LICENSES.txt', 'requirements.txt', 'requirements.lock',
                    'requirements-build.lock')
 REQUIRED_FILES = ('MyScreenDraw.exe', 'RELEASE-MANIFEST.json', 'LICENSE',
                   'THIRD_PARTY_LICENSES.txt',
                   '_internal/PyQt6/Qt6/plugins/platforms/qwindows.dll',
+                  '_internal/PyQt6/Qt6/plugins/platforms/qoffscreen.dll',
                   '_internal/PyQt6/Qt6/plugins/imageformats/qjpeg.dll',
                   '_internal/PyQt6/Qt6/plugins/imageformats/qpdf.dll',
                   '_internal/PyQt6/Qt6/plugins/imageformats/qsvg.dll',
                   '_internal/PyQt6/Qt6/bin/Qt6Pdf.dll',
-                  '_internal/PyQt6/Qt6/bin/Qt6Svg.dll')
+                  '_internal/PyQt6/Qt6/bin/Qt6Svg.dll',
+                  '_internal/PyQt6/Qt6/bin/Qt6Network.dll',
+                  '_internal/PyQt6/Qt6/bin/opengl32sw.dll',
+                  '_internal/_ssl.pyd',
+                  '_internal/libcrypto-3.dll',
+                  '_internal/libssl-3.dll',
+                  '_internal/_cffi_backend.cp311-win_amd64.pyd',
+                  '_internal/cryptography/hazmat/bindings/_rust.pyd')
+from packaging_policy import SUPPORTED_QTBASE_TRANSLATIONS
+REQUIRED_FILES += tuple('_internal/PyQt6/Qt6/translations/' + name.replace('zh_cn', 'zh_CN')
+                        for name in sorted(SUPPORTED_QTBASE_TRANSLATIONS))
 CHECKS = ('unit_tests', 'staging_smoke', 'extracted_files', 'extracted_smoke')
+FORBIDDEN_BINARY_NAMES = frozenset({
+    'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'qminimal.dll', 'qopensslbackend.dll',
+})
+FORBIDDEN_BINARY_PREFIXES = ('api-ms-win-', 'ext-ms-win-')
+
+
+# Original Windows opencv-python-headless 5.1.0.95 runtime sources.
+# Its PyInstaller hook requires source-form imports; update these hashes only
+# together with requirements-ocr.lock and a verified frozen payload.
+OPENCV_RUNTIME_VERSION = "5.1.0.95"
+OPENCV_RUNTIME_FILES = {
+    '_internal/cv2/__init__.py': '30be05f65e1b087d9e086cfdd16b198d1d4c7110d4b82b1b4f10143369e63f9a',
+    '_internal/cv2/config-3.py': 'de28c7b5213cca148f09469916584611b3d66c1c8c432880259d6a3a92380213',
+    '_internal/cv2/config.py': '6c6367abce55995ae4a8d3c199420ec53afab287cb17dfc2f430378af75dd301',
+    '_internal/cv2/data/__init__.py': 'f4ce16721ed7f623a4dcc443ba600d1856db610cb2c3d53c13a8ca028cc68f6d',
+    '_internal/cv2/load_config_py3.py': '074dfaf20ac94f2ca3815393de3a394944470334c51a85b9521f452e0e17bb85',
+    '_internal/cv2/mat_wrapper/__init__.py': 'c44707ea1c76f35518ae572b6c1989d76c2ada7e850432e41805dfe112d4e306',
+    '_internal/cv2/misc/__init__.py': '495bd79594cce174673e372c85c4dd8f4ffdf2b3a73fd4623955b0d55de0d462',
+    '_internal/cv2/misc/version.py': 'c93a418793fcb15b9b4316c0741b8336740e490e94f3b7d1ebe8cd5f6f23815c',
+    '_internal/cv2/typing/__init__.py': 'ee7d5c14de6946b1ceaa31cefcfbbc0016617259f3f7255db700c7c41791e922',
+    '_internal/cv2/utils/__init__.py': '2b16990b35b569af1ca7239dc10f7b24ec62f27a46626b1e2f1271d2e1aa3554',
+    '_internal/cv2/version.py': 'ad66aa192153dd802533653c59d0cf390c80116d006f1cf1b216189b362fdf46',
+}
 
 
 def artifact_name(version):
@@ -75,19 +110,64 @@ def _write_new(path, value):
         stream.write('\n')
 
 
+def _software_guard_inventory(root):
+    """Only source-declared product icons and their provenance enter a release."""
+    if not safe_path(root / 'software_guard_icons.py', root).is_file():
+        return {}
+    icons = safe_path(root / 'assets/software_guard', root)
+
+    def regular_file(name):
+        path = safe_path(icons / name, root)
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size <= 0:
+            raise ValueError('invalid software icon source file')
+        return path
+
+    try:
+        manifest = regular_file('sources.json')
+        if manifest.stat().st_size > 512 * 1024:
+            raise ValueError('software icon provenance is too large')
+        raw = manifest.read_bytes()
+        records = json.loads(raw.decode('utf-8'))
+        if not isinstance(records, list) or not 0 < len(records) <= 64:
+            raise ValueError('invalid software icon provenance')
+        prefix = '_internal/assets/software_guard/'
+        inventory = {prefix + 'sources.json': hashlib.sha256(raw).hexdigest(),
+                     prefix + 'NOTICE.md': sha256(regular_file('NOTICE.md'))}
+        seen = set()
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError('invalid software icon record')
+            name, size, digest = (record.get(key) for key in ('file', 'bytes', 'sha256'))
+            if (not isinstance(name, str) or not re.fullmatch(r'[a-z0-9_-]+\.png', name)
+                    or name in seen or type(size) is not int or not 0 < size <= 1024 * 1024
+                    or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)):
+                raise ValueError('invalid software icon record')
+            source = regular_file(name)
+            if source.stat().st_size != size or sha256(source) != digest:
+                raise ValueError('software icon source hash or size mismatch')
+            inventory[prefix + name] = digest
+            seen.add(name)
+        return inventory
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ValueError('invalid or missing software icon source/provenance') from exc
+
+
 def teaching_inventory(root, *, required=False):
     """Exact spec data paths and hashes, never a blanket image-extension exemption."""
     root = Path(os.path.abspath(root))
     tutorials = safe_path(root / 'assets' / 'tutorials', root)
-    if not tutorials.exists():
-        if required:
-            raise ValueError('teaching source assets/tutorials is required')
-        return {}
-    # Share the spec's link/type/path checks; this helper has no Qt/application imports.
-    from teaching.packaging import collect_teaching_datas
-    entries = collect_teaching_datas(root)
-    return {'_internal/' + (Path(destination) / Path(source).name).as_posix(): sha256(source)
-            for source, destination in entries}
+    entries = []
+    if tutorials.exists():
+        # Share the spec's link/type/path checks; no Qt/application imports.
+        from teaching.packaging import collect_teaching_datas
+        entries = collect_teaching_datas(root)
+    elif required:
+        raise ValueError('teaching source assets/tutorials is required')
+    inventory = {'_internal/' + (Path(destination) / Path(source).name).as_posix(): sha256(source)
+                 for source, destination in entries}
+    inventory.update(_software_guard_inventory(root))
+    return inventory
 
 
 def _release_teaching(root, version):
@@ -131,6 +211,9 @@ def source_snapshot(root):
     for pattern in ('*.py', '*.ps1', '*.spec'):
         paths.update(root.glob(pattern))
     paths.update(_package_sources(root))
+    icons = root / "assets/software_guard"
+    if icons.exists():
+        paths.update(safe_path(path, root) for path in icons.iterdir() if path.is_file())
     paths.update(root / name.removeprefix('_internal/') for name in teaching_inventory(root))
     hashes = {}
     for path in sorted(paths):
@@ -182,16 +265,41 @@ def _check_pe(data):
         raise ValueError('invalid x64 executable PE') from exc
 
 
+def _opencv_required_members(names):
+    names = set(names)
+    if not any(name.casefold() == '_internal/cv2' or
+               name.casefold().startswith('_internal/cv2/') for name in names):
+        return []
+    required = [*OPENCV_RUNTIME_FILES, '_internal/cv2/cv2.pyd']
+    if set(required) - names:
+        raise ValueError('incomplete OpenCV runtime in package')
+    return required
+
+
 def _check_private_member(name, teaching, *, is_directory=False):
+    if not is_directory and name in OPENCV_RUNTIME_FILES:
+        return  # check_package/validate_release_zip also verify the exact bytes.
+    if is_directory and any(path.startswith(name.rstrip('/') + '/')
+                            for path in OPENCV_RUNTIME_FILES):
+        return
     parts = name.split('/')
     lowered = [part.casefold() for part in parts]
-    if (set(lowered) & {'data', 'exports', 'build', 'dist', 'autosave', 'screenshots', '__pycache__'}
-            or lowered[-1] in {'config.json', 'roster.json', 'events.jsonl', 'app.log', 'agent.md', 'update-ed25519.pem'}
+    binary_name = lowered[-1]
+    if '/'.join(lowered[:4]) == '_internal/pyqt6/qt6/translations' and not is_directory:
+        if len(lowered) != 5 or binary_name not in SUPPORTED_QTBASE_TRANSLATIONS:
+            raise ValueError('unsupported Qt translation in package')
+    if (binary_name in FORBIDDEN_BINARY_NAMES
+            or binary_name.startswith(FORBIDDEN_BINARY_PREFIXES)):
+        raise ValueError('forbidden portable binary')
+    if (set(lowered) & {'data', 'exports', 'build', 'dist', 'autosave', 'screenshots', '__pycache__', 'ppt-ink'}
+            or lowered[-1] in {'config.json', 'roster.json', 'class_profiles.json', 'class-profiles.json', 'classisland-private.json', 'events.jsonl', 'app.log', 'agent.md', 'update-ed25519.pem'}
             or (Path(lowered[-1]).suffix in {'.py', '.pyc', '.jsonl', '.tmp', '.log', '.png', '.jpg', '.jpeg'}
                 and name not in teaching)):
         raise ValueError('private/source file in archive or package')
     if not is_directory and '/'.join(lowered[:3]) == '_internal/assets/tutorials' and name not in teaching:
         raise ValueError('unlisted teaching resource in archive or package')
+    if not is_directory and '/'.join(lowered[:3]) == '_internal/assets/software_guard' and name not in teaching:
+        raise ValueError('unlisted software icon resource in archive or package')
 
 
 def check_package(directory, version, root):
@@ -200,6 +308,7 @@ def check_package(directory, version, root):
     teaching = _release_teaching(root, version)
     directory = Path(os.path.abspath(directory))
     actual = {}
+    files = set()
     pending = [directory]
     while pending:
         parent = pending.pop()
@@ -210,10 +319,16 @@ def check_package(directory, version, root):
             elif child.is_file():
                 name = child.relative_to(directory).as_posix()
                 _check_private_member(name, teaching)
+                files.add(name)
+                if name in OPENCV_RUNTIME_FILES and sha256(child) != OPENCV_RUNTIME_FILES[name]:
+                    raise ValueError('OpenCV runtime hash mismatch: ' + name)
                 if name in teaching:
                     actual[name] = sha256(child)
             else:
                 raise ValueError('unsafe package member type')
+    for name in _opencv_required_members(files):
+        if not (directory / name).stat().st_size:
+            raise ValueError('empty OpenCV runtime file: ' + name)
     if set(teaching) - set(actual):
         raise ValueError('missing required teaching resource in package')
     if actual != teaching:
@@ -266,7 +381,7 @@ def validate_release_zip(path, version, *, root=None):
     try:
         with zipfile.ZipFile(path) as archive:
             members = _members(archive, teaching)
-            required = list(REQUIRED_FILES) + list(teaching)
+            required = list(REQUIRED_FILES) + list(teaching) + _opencv_required_members(members)
             runtimes = [name for name in members if re.fullmatch(r'_internal/python3\d+\.dll', name)]
             if not runtimes:
                 raise ValueError('missing required Python runtime')
@@ -278,9 +393,11 @@ def validate_release_zip(path, version, *, root=None):
             # Read every entry to check its CRC, including non-required dependencies.
             for name, info in members.items():
                 with archive.open(info) as stream:
-                    if name in teaching:
-                        if hashlib.file_digest(stream, 'sha256').hexdigest() != teaching[name]:
-                            raise ValueError(f'teaching content hash mismatch: {name}')
+                    expected_hash = teaching.get(name) or OPENCV_RUNTIME_FILES.get(name)
+                    if expected_hash:
+                        if hashlib.file_digest(stream, 'sha256').hexdigest() != expected_hash:
+                            label = 'OpenCV runtime' if name in OPENCV_RUNTIME_FILES else 'teaching content'
+                            raise ValueError(f'{label} hash mismatch: {name}')
                     else:
                         while stream.read(1024 * 1024):
                             pass

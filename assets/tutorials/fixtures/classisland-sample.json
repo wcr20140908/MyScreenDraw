@@ -1,0 +1,51 @@
+{
+  "Subjects": {
+    "s": {
+      "Name": "Sample"
+    }
+  },
+  "TimeLayouts": {
+    "l": {
+      "Layouts": [
+        {
+          "StartTime": "08:00:00",
+          "EndTime": "08:40:00",
+          "TimeType": 0
+        },
+        {
+          "StartTime": "08:40:00",
+          "EndTime": "08:50:00",
+          "TimeType": 1
+        },
+        {
+          "StartTime": "08:50:00",
+          "EndTime": "09:30:00",
+          "TimeType": 0
+        }
+      ]
+    }
+  },
+  "ClassPlans": {
+    "p": {
+      "TimeLayoutId": "l",
+      "AssociatedGroup": "g",
+      "TimeRule": {
+        "WeekDay": 1
+      },
+      "Classes": [
+        {
+          "SubjectId": "s"
+        },
+        {
+          "SubjectId": "s"
+        }
+      ]
+    }
+  },
+  "ClassPlanGroups": {
+    "g": {
+      "IsGlobal": false
+    }
+  },
+  "SelectedClassPlanGroupId": "g"
+}
