@@ -4,25 +4,25 @@
 
 MyScreenDraw is an open-source annotation, whiteboard, and classroom toolkit for Windows classroom touch displays. It can draw over slides, browsers, and desktop applications, or switch to a multi-page whiteboard for board work, imported material, and lesson exports.
 
-Current version **v6.4.0** is a local validation candidate and has not been uploaded or published. See the [6.4.0 candidate notes (Chinese)](release-notes-v6.4.0.md). The download links below still point to the published v6.3.0 release with matching ZIP, SHA-256 and Ed25519 update descriptors on both platforms.
+Current version **v6.4.0** is available on GitHub and GitCode. See the [6.4.0 release notes (Chinese)](release-notes-v6.4.0.md). Both platforms provide identical ZIP, SHA-256, and Ed25519 update descriptor files, verified through public downloads.
 
-## Local 6.4.0 candidate
+## What's new in 6.4.0
 
 - PowerPoint gets compact icon toolbars on both sides, a single-column More menu, slide thumbnails from the page indicator, and progress for available animation steps. Slide annotations and whiteboard pages are managed separately.
 - Settings now has four groups and 15 pages with a collapsible navigation column. Dialog dragging, tool-window order, duplicate screen keyboards, and text-editor cleanup have been fixed.
 - New features include board backgrounds, optional handwriting recognition, capture of the currently saved ClassIsland profile, pre-class checks, up to three classroom preference profiles, save-status feedback, and sanitized support export.
 - Six C14 tutorial chapters cover the new workflows. Calculator input and handwriting tutorial guidance have been corrected. OCR models require a separate component.
 
-See the [current guide](docs/user-guide.md) for installation and usage, or the [6.4.0 quick start](docs/user-guide-6.4.0.md) if you are familiar with an earlier version. Both are in Chinese. The local candidate completed an offscreen regression run across 244 files: 5,407 tests and 3,814 subtests passed, with 26 skips. Build, extraction, and startup/exit checks passed. The [documentation review](docs/documentation-audit-6.4.0-2026-11-28.md) lists the scope of this documentation update.
+See the [current guide](docs/user-guide.md) for installation and usage, or the [6.4.0 quick start](docs/user-guide-6.4.0.md) if you are familiar with an earlier version. Both are in Chinese. This release completed an offscreen regression run across 244 files: 5,407 tests and 3,814 subtests passed, with 26 skips. Build, extraction, and startup/exit checks passed. The [documentation review](docs/documentation-audit-6.4.0-2026-11-28.md) lists the scope of this documentation update.
 
 ## Download and install
 
-- [GitHub v6.3.0 release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.3.0)
-- [GitHub Windows x64 portable ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.3.0/MyScreenDraw-v6.3.0-windows-x64.zip)
-- [GitCode Windows x64 portable ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.3.0/attach_files/MyScreenDraw-v6.3.0-windows-x64.zip/download)
-- [GitHub SHA-256 checksum](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.3.0/MyScreenDraw-v6.3.0-windows-x64.zip.sha256)
+- [GitHub v6.4.0 release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
+- [GitHub Windows x64 portable ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip)
+- [GitCode Windows x64 portable ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.4.0/attach_files/MyScreenDraw-v6.4.0-windows-x64.zip/download)
+- [GitHub SHA-256 checksum](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip.sha256)
 
-1. Extract the complete portable ZIP into a new directory where the current user has write access, such as `D:\Apps\MyScreenDraw-6.3.0`.
+1. Extract the complete portable ZIP into a new directory where the current user has write access, such as `D:\Apps\MyScreenDraw-6.4.0`.
 2. Keep `MyScreenDraw.exe` beside the `_internal` directory, then run `MyScreenDraw.exe`.
 3. Do not run the app inside the ZIP or place it in a protected directory such as `C:\Program Files`.
 
@@ -38,7 +38,7 @@ The stable package does not require a separate Python installation. The Windows 
 
 Press **F12** or the toolbar close button to hide the interface to the system tray. The process keeps running. Click the tray icon to restore it; use **Exit** from the tray menu and handle the save confirmation to quit completely.
 
-The [current user guide (Chinese)](docs/user-guide.md) covers 6.4.0. Users downloading the published package above should read the [6.3.0 guide](docs/user-guide-6.3.0.md). Version history is in the [changelog](CHANGELOG.md) and [6.4.0 candidate notes](release-notes-v6.4.0.md).
+The [current user guide (Chinese)](docs/user-guide.md) covers 6.4.0. Users still running the older version can refer to the [6.3.0 guide](docs/user-guide-6.3.0.md). Version history is in the [changelog](CHANGELOG.md) and [6.4.0 release notes](release-notes-v6.4.0.md).
 
 ## Data and privacy
 
@@ -52,7 +52,7 @@ When update checks are enabled, a normal startup performs one asynchronous check
 
 Enabling “Start with Windows” writes or repairs the `MyScreenDraw` value under the current user's `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` key. Disabling it removes that value; the app does not write to `HKLM`.
 
-The 6.4.0 candidate implements diagnostic filtering, cleanup, and sanitized support export. These changes do not retroactively modify v6.3.0 or old log files. Treat old logs as sensitive; see the [security policy](SECURITY.md).
+Version 6.4.0 implements diagnostic filtering, cleanup, and sanitized support export. These changes do not retroactively modify v6.3.0 or old log files. Treat old logs as sensitive; see the [security policy](SECURITY.md).
 
 Handwriting recognition runs locally. Online component installation connects to the selected source and requires an available, compatible package that passes verification.
 
@@ -60,9 +60,9 @@ Before upgrading, moving the app, or changing computers, quit completely and bac
 
 ## Updates
 
-v6.3.0 supports GitHub and GitCode update sources; GitHub is the default. A newer release adds an indicator to the Settings button. Changing sources does not upload or migrate classroom data. The client verifies the signed update descriptor, ZIP size and SHA-256, EXE SHA-256, source commit, and archive manifest.
+v6.4.0 supports GitHub and GitCode update sources; GitHub is the default. A newer release adds an indicator to the Settings button. Changing sources does not upload or migrate classroom data. The client verifies the signed update descriptor, ZIP size and SHA-256, EXE SHA-256, source commit, and archive manifest.
 
-The v6.3.0 files published on both platforms are byte-identical. See the [v6.3.0 build and offscreen validation record](docs/release-validation-6.3.0.md) for the scope of release validation.
+The v6.4.0 files published on both platforms are byte-identical. See the [6.4.0 publication and validation record](docs/release-publication-6.4.0-2026-11-28.md) for package, signature, and public download checks.
 
 ## Help and development
 

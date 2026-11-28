@@ -24,4 +24,27 @@
 
 正式收据保存在本机 `build/release-receipts/`，本轮发布证据保存在 `.git/codex-validation/release-640-20261128/`。完整离屏回归使用已完成且输入未变的验收结果；本轮未重编译 EXE，也未重复整套离屏回归。
 
-此文件将在签名、双平台上传和匿名回下载核对后记录实际提交及公开地址。当前尚未记录发布成功。
+## 已完成双平台发布
+
+发布提交：`e48791f549c7720578f150abb67848dde51886f1`；两平台的 `v6.4.0` 标签均指向该提交。
+
+GitHub 与 GitCode 的 Release 已公开，说明正文与仓库发布说明一致。ZIP、SHA-256 校验文件和 Ed25519 描述文件在两平台分别匿名回下载，与本地封存字节完全相同。
+
+- [GitHub v6.4.0](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
+- [GitCode 发布列表](https://gitcode.com/wcr20140908/MyScreenDraw/releases)
+
+| 附件 | 字节数 | SHA-256 |
+| --- | --- | --- |
+| `MyScreenDraw-v6.4.0-windows-x64.zip` | 43950014 | `25de87f3011d9530cb79323baa6c87de8efdb48f0090faf5c5e81e06dbd4b1ca` |
+| `MyScreenDraw-v6.4.0-windows-x64.zip.sha256` | 102 | `802d6aaaf8e5c353a20d34bcf4a20b1424f040519acea58242129a210b19eda6` |
+| `MyScreenDraw-v6.4.0-update.json` | 497 | `99bb0a0f077202e666c826dc8ca5f1c47896799bb55298218deab7c53ff778c7` |
+
+签名描述文件已通过客户端内置公钥验证并绑定上述提交、ZIP 和 EXE。Windows EXE 本身没有 Authenticode 签名。
+
+## 发布接口处理记录
+
+本次发布保留了三次接口中断的实际结果：GitHub 草稿按标签查询返回 404，按已核对的草稿 ID 读取成功；GitCode 对象存储上传成功后返回非 JSON 响应，改为检查成功状态并回下载验字节；两平台转为公开后，GitHub 匿名元数据 API 返回 403，改用认证元数据确认公开状态，并另外验证匿名发布页及三份附件。没有覆盖冲突附件、移动标签或跳过包与签名校验。
+
+这些兼容处理在本地发布驱动完成，仓库内通用 `publish_release.py` 尚未包含前两项调整；不能把原脚本中断日志记为整个脚本无错误通过。最终成功依据是独立的公开状态、匿名下载和签名核验记录。
+
+公开结果取得后再同步 README 中英文下载入口、当前文档和发布状态。文档跟进提交不移动 `v6.4.0` 标签，也不替换已发布附件。

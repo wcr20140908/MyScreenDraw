@@ -6,7 +6,7 @@ The Windows portable build treats package size as a release property, but never 
 
 The November 28, 2026 **6.4.0 local candidate** is 43,949,945 bytes (about 41.91 MiB), with SHA-256 `e51ceb4225bb9f3add6359d10e0fd00e82b382389d86894118411160a3dc9964`. It passed repeated ZIP generation, payload checks, extraction checks, and original/extracted executable startup. The main package excludes optional OCR models and their separate runtime. See the [closeout evidence](release-closeout-6.4.0-2026-11-28.md).
 
-The candidate is unsigned validation output, not a published release. The measurements below are historical October 31 benchmarks using different source trees; do not interpret the size difference as a compressor regression or a controlled comparison of 6.3.0 and 6.4.0.
+That candidate remains historical validation output. The formal 6.4.0 ZIP is 43,950,014 bytes, with SHA-256 `25de87f3011d9530cb79323baa6c87de8efdb48f0090faf5c5e81e06dbd4b1ca`; it preserves all 187 accepted executable, dependency, and resource files. Only the release manifest and archive packaging differ. Both platforms were verified through public downloads; see the [publication record](release-publication-6.4.0-2026-11-28.md). The measurements below are historical October 31 benchmarks using different source trees; do not interpret the size difference as a compressor regression or a controlled comparison of 6.3.0 and 6.4.0.
 
 ## ZIP compressor benchmark
 

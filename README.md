@@ -4,25 +4,25 @@
 
 MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课堂工具。它可以覆盖在课件、浏览器或桌面应用之上书写，也可以切换到多页白板完成板书、导入素材和导出课程结果。
 
-当前版本 **v6.4.0** 为本地验收候选，尚未上传或发布。新增功能与操作见 [6.4.0 候选说明](release-notes-v6.4.0.md)。以下下载入口仍指向已发布的 v6.3.0；两平台的历史正式包提供相同 ZIP、SHA-256 和 Ed25519 更新描述文件。
+当前版本 **v6.4.0** 已发布到 GitHub 和 GitCode。新增功能与操作见 [6.4.0 发布说明](release-notes-v6.4.0.md)。两平台提供相同 ZIP、SHA-256 和 Ed25519 更新描述文件，公开下载已核对一致。
 
-## 6.4.0 本地候选
+## 6.4.0 新功能
 
 - PPT 使用两侧小图标栏、单列“更多”、页码缩略图和页内动画步骤进度；课件批注与白板页分开管理。
 - 设置分为四组 15 页，整列左侧目录可收起；修复弹窗拖动、工具窗层级、重复屏幕键盘和文字窗关闭收尾。
 - 增加白板背景模板、可选手写识别、ClassIsland 已保存档案捕获与课前自检、最多三个课堂配置档案，以及保存失败提示与脱敏支持导出。
 - 增加 C14 六章教学，修复计算器教学按键和手写转文字指引。OCR 模型需另装。
 
-安装与操作见[当前完整指南](docs/user-guide.md)，熟悉旧版可看[新版快速上手](docs/user-guide-6.4.0.md)。本地候选已完成 244 文件离屏回归：5,407 项测试、3,814 项子测试通过，26 跳过；构建、解压及启动退出检查通过。[文档核对记录](docs/documentation-audit-6.4.0-2026-11-28.md)列出本轮同步范围。
+安装与操作见[当前完整指南](docs/user-guide.md)，熟悉旧版可看[新版快速上手](docs/user-guide-6.4.0.md)。本版已完成 244 文件离屏回归：5,407 项测试、3,814 项子测试通过，26 跳过；构建、解压及启动退出检查通过。[文档核对记录](docs/documentation-audit-6.4.0-2026-11-28.md)列出本轮同步范围。
 
 ## 下载与安装
 
-- [GitHub v6.3.0 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.3.0)
-- [GitHub Windows x64 便携 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.3.0/MyScreenDraw-v6.3.0-windows-x64.zip)
-- [GitCode Windows x64 便携 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.3.0/attach_files/MyScreenDraw-v6.3.0-windows-x64.zip/download)
-- [GitHub SHA-256 校验文件](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.3.0/MyScreenDraw-v6.3.0-windows-x64.zip.sha256)
+- [GitHub v6.4.0 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
+- [GitHub Windows x64 便携 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip)
+- [GitCode Windows x64 便携 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.4.0/attach_files/MyScreenDraw-v6.4.0-windows-x64.zip/download)
+- [GitHub SHA-256 校验文件](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip.sha256)
 
-1. 将便携 ZIP 的全部内容解压到一个新的、当前用户可写的目录，例如 `D:\Apps\MyScreenDraw-6.3.0`。
+1. 将便携 ZIP 的全部内容解压到一个新的、当前用户可写的目录，例如 `D:\Apps\MyScreenDraw-6.4.0`。
 2. 保持 `MyScreenDraw.exe` 与 `_internal` 目录在一起，双击 `MyScreenDraw.exe`。
 3. 不要在压缩包内直接运行，也不要安装到无写入权限的 `C:\Program Files`。
 
@@ -38,7 +38,7 @@ MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课�
 
 按 **F12** 或点击主栏关闭按钮会把界面隐藏到系统托盘，程序仍在运行。单击托盘图标恢复；要完全退出，请使用托盘菜单的“退出”并处理保存确认。
 
-6.4.0 候选的完整说明见[用户指南](docs/user-guide.md)；下载上述正式旧版的用户请看[6.3.0 指南](docs/user-guide-6.3.0.md)。版本变化见 [CHANGELOG](CHANGELOG.md)和[6.4.0 候选说明](release-notes-v6.4.0.md)。
+6.4.0 的完整说明见[用户指南](docs/user-guide.md)；仍在使用旧版的用户可查阅[6.3.0 指南](docs/user-guide-6.3.0.md)。版本变化见 [CHANGELOG](CHANGELOG.md)和[6.4.0 发布说明](release-notes-v6.4.0.md)。
 
 ## 数据与隐私
 
@@ -52,7 +52,7 @@ MyScreenDraw 无需账号，不会把项目、板书、名单或本地日志上�
 
 开启“开机自动启动”会在当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 写入或修复 `MyScreenDraw` 项；关闭后删除该项，不写入 `HKLM`。
 
-6.4.0 候选已实现诊断脱敏、清理和支持导出，但不会追溯改写 6.3.0 或旧日志。请把旧日志当作敏感文件，详见 [安全策略](SECURITY.md)。
+6.4.0 已实现诊断脱敏、清理和支持导出，但不会追溯改写 6.3.0 或旧日志。请把旧日志当作敏感文件，详见 [安全策略](SECURITY.md)。
 
 手写识别在本机运行，在线组件安装需要访问所选来源；只有实际存在兼容且通过验证的组件才能安装。
 
@@ -60,9 +60,9 @@ MyScreenDraw 无需账号，不会把项目、板书、名单或本地日志上�
 
 ## 更新说明
 
-v6.3.0 支持 GitHub 与 GitCode 双线路，默认 GitHub。发现新版时设置按钮会显示更新提示；切换线路不会上传或迁移课堂数据。客户端会验证签名更新描述文件、ZIP 大小与 SHA-256、EXE SHA-256、源码提交和归档清单。
+v6.4.0 支持 GitHub 与 GitCode 双线路，默认 GitHub。发现新版时设置按钮会显示更新提示；切换线路不会上传或迁移课堂数据。客户端会验证签名更新描述文件、ZIP 大小与 SHA-256、EXE SHA-256、源码提交和归档清单。
 
-两平台发布的 v6.3.0 字节一致，正式验收范围见 [6.3.0 构建与离屏验收记录](docs/release-validation-6.3.0.md)。
+两平台发布的 v6.4.0 字节一致，正式包、签名和公开下载核验见 [6.4.0 发布与验收记录](docs/release-publication-6.4.0-2026-11-28.md)。
 
 ## 获取帮助
 

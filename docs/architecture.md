@@ -1,6 +1,6 @@
 # 架构与维护边界
 
-本文描述 **2026-11-28 的 6.4.0 本地候选源码**，`version.py` 为 6.4.0。6.3.0 是此前正式发布基线；当前候选已构建但未签名、未上传、未发布。验证范围见[最终收尾记录](release-closeout-6.4.0-2026-11-28.md)。
+本文描述 **2026-11-28 的 6.4.0 正式版源码**，`version.py` 为 6.4.0。正式发行包、签名与双平台下载验证见[发布记录](release-publication-6.4.0-2026-11-28.md)。
 
 MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 PyInstaller onedir。项目采用单一业务上下文：批注、白板、课堂工具、教学与更新都属于同一应用，不拆成网络服务，也没有远程形状识别模型。
 
@@ -39,9 +39,9 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 
 `main.py` 仍包含大量耦合的课堂交互。维护策略是一次提取一个可测试职责，而不是同时重写画布、生命周期和窗口层级。
 
-## 6.4.0 候选新增与拆分模块
+## 6.4.0 新增与拆分模块
 
-以下职责已在当前候选源码实现；表格不是未来计划，也不表示已进入 6.3.0 正式包：
+以下职责已在 6.4.0 实现：
 
 | 模块 | 已实现职责 |
 | --- | --- |
@@ -53,7 +53,7 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 | `toolbar_layout.py`、`interface_layout_copy.py` | 展开/鼠标状态的工具栏配置、校验和八语言文案 |
 | `dialog_presentation.py`、`popup_placement.py` | 应用拥有的对话框外观和基于逻辑屏幕坐标的稳定放置 |
 | `ui_access.py` | 只读查询当前进程 TokenUIAccess；不提权、不改令牌或系统策略 |
-| `feature_copy.py` | 数据健康、诊断、课堂档案等未发布功能的八语言文案 |
+| `feature_copy.py` | 数据健康、诊断、课堂档案等功能的八语言文案 |
 | `settings_navigation.py` | 四组 15 页设置、整列目录收起、宽屏图标栏与窄屏覆盖式目录 |
 | `ppt_com.py`、`ppt_session.py`、`ppt_document.py`、`ppt_integration.py`、`ppt_ui.py` | COM 工作线程、放映状态、课件页笔迹、模式切换、双侧栏与缩略图 |
 | `board_backgrounds.py`、`board_backgrounds_ui.py` | 页面背景模板、间距与线宽、绘制及选择界面 |
@@ -62,7 +62,7 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 | `software_guard*.py` | 用户启用的固定软件进程查杀、触发白板或批注；默认关闭 |
 | `palm_eraser.py` | 手掌擦除判定与橡皮输入协调 |
 
-这些模块的接口仍可能变化。已发布行为只由 v6.3.0 标签、发布包和 [6.3.0 验收记录](release-validation-6.3.0.md)证明。当前状态见 [开发状态](development-status.md)。
+这些模块的接口仍可能变化。6.4.0 的已发布行为由版本标签、发行包和[发布记录](release-publication-6.4.0-2026-11-28.md)对应。当前状态见[开发状态](development-status.md)。
 
 ## 窗口、输入与生命周期
 
