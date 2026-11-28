@@ -433,7 +433,8 @@ class PowerShellGateTests(unittest.TestCase):
                 "-and $n.Name -eq 'Assert-PathWithin'}, $true); Invoke-Expression $guard.Extent.Text; "
                 f"$root={ps(workspace)}; $tree={ps(tree)}; $outside={ps(outside)}; "
                 "$checked=Assert-PathWithin $tree $root -Recurse; "
-                "if ($checked -ne $tree) { throw 'literal path changed' }; "
+                # Windows runner TEMP may use 8.3 names, which GetFullPath expands.
+                "if ($checked -ne [IO.Path]::GetFullPath($tree)) { throw 'literal path changed' }; "
                 f"$from=Assert-PathWithin {ps(literal)} $root; "
                 f"$to=Assert-PathWithin {ps(workspace / 'promoted[1].zip')} $root; "
                 "Move-Item -LiteralPath $from -Destination $to; "
