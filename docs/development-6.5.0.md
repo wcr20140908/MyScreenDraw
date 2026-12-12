@@ -1,6 +1,6 @@
 # 6.5.0 开发与验收记录
 
-更新于 2026-12-12。**6.5.0 Beta 1 已在 GitHub 公开预发布，GitCode 暂未同步。** 本次包、签名与回下载结果见 [发布记录](beta1-publication-2026-12-12.md)；之前候选的实屏范围见 [早期验证](beta1-validation-2026-12-12.md)。普通用户请先看 [试用说明](beta1-tryout.md)。正式下载仍是 6.4.0。
+更新于 2026-12-12。**6.5.0 Beta 1 已在 GitHub 和 GitCode 公开预发布。** 本次包、签名与回下载结果见 [发布记录](beta1-publication-2026-12-12.md)；之前候选的实屏范围见 [早期验证](beta1-validation-2026-12-12.md)。普通用户请先看 [试用说明](beta1-tryout.md)。正式下载仍是 6.4.0。
 
 12 月 2 日修复课前检查把普通停顿误判为系统时间变化的问题，补上暂缓后恢复与设置状态说明，并加入 ClassIsland 配套插件一键安装。真实 CIPX 已通过隔离目录中的官方安装方法验证；本轮不代表真实安装进程已加载。结果、测试与使用说明见 [课前检查与一键安装](classisland-preflight-install-2026-12-02.md)。笔锋与实时书写当时完成[专项调研](research/pen-quality-and-live-rendering-2026-12-02.md)，后续已于 12 月 4 日完成实现和离屏回归，见[笔锋验证记录](realtime-ink-2026-12-04.md)。12 月 6 日先完成[粉笔对标调研](research/pai6-chalk-design-2026-12-06.md)，随后已实现新版粉笔材质；12 月 11 日在当前工作树完成接续核对、离屏回归及文档同步，见[粉笔收尾记录](chalk-material-closeout-2026-12-11.md)。
 

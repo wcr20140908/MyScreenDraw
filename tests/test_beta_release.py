@@ -114,6 +114,59 @@ def test_upload_handles_non_json_object_storage_reply(publication):
     assert len(publication.contents['github']) == 3
 
 
+class GitCodeBetaService(ReleaseService):
+    def seed(self, source, public=False):
+        super().seed(source, public)
+        self.releases[source].pop('id', None)
+        self.releases[source].update(release_status='pre', prerelease=True)
+
+    def open(self, request, timeout=120):
+        parsed = urllib.parse.urlsplit(request.full_url)
+        if request.get_method() == 'POST' and parsed.path.endswith('/releases'):
+            assert json.loads(request.data)['release_status'] == 'pre'
+        if parsed.path.endswith('/upload_url'):
+            name = urllib.parse.parse_qs(parsed.query)['file_name'][0]
+            response = Response(dict(url='https://file.gitcode.com/upload?name=' + urllib.parse.quote(name),
+                headers={'Content-Type': 'application/zip', 'x-obs-acl': 'public-read'}), request.full_url)
+        else:
+            if parsed.hostname == 'file.gitcode.com':
+                assert request.get_header('Content-type') == 'application/zip'
+            response = super().open(request, timeout)
+        response.status = 200
+        return response
+
+
+@pytest.fixture
+def gitcode_publication(publication, monkeypatch):
+    service = GitCodeBetaService(publication.files, publication.tag, publication.notes)
+    monkeypatch.setattr(publisher.RELEASE_HTTP, 'open', service.open)
+    folder = publication.archive.parent
+    service.run = lambda resume=False: beta.publish(folder, folder, publication.commit, 'gitcode', resume)
+    return service
+
+
+def test_gitcode_beta_is_public_pre_and_never_promoted_to_latest(gitcode_publication):
+    result = gitcode_publication.run()
+    assert result['release_id'] == gitcode_publication.tag
+    assert result['prerelease'] and result['public_attachments_verified']
+    assert gitcode_publication.releases['gitcode']['release_status'] == 'pre'
+    assert [method for source, method, path in gitcode_publication.mutations] == ['POST'] + ['PUT'] * 3
+
+
+def test_gitcode_public_pre_resume_is_verification_only(gitcode_publication):
+    gitcode_publication.seed('gitcode', public=True)
+    assert gitcode_publication.run(resume=True)['public_attachments_verified']
+    assert not gitcode_publication.mutations
+
+
+def test_gitcode_latest_is_rejected_even_with_prerelease_flag(gitcode_publication):
+    gitcode_publication.seed('gitcode', public=True)
+    gitcode_publication.releases['gitcode']['release_status'] = 'latest'
+    with pytest.raises(publisher.PublicationError, match='state'):
+        gitcode_publication.run(resume=True)
+    assert not gitcode_publication.mutations
+
+
 def test_report_rejects_empty_and_failed_test_suites(tmp_path):
     path = tmp_path / 'tests.xml'
     for text in ('<testsuites/>', '<testsuite tests="2" failures="1"/>', '<testsuite tests="2" errors="1"/>'):

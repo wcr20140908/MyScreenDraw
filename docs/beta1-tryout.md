@@ -6,7 +6,7 @@
 
 1. 在设置里选择预览版进行更新。
 
-本次 Beta 1 已在 GitHub 发布；更新来源请选择 GitHub，GitCode 暂未同步。
+本次 Beta 1 已在 GitHub 和 GitCode 发布，任选一种更新来源即可；两个来源的试用包相同。
 
 ## 重点试这三项
 

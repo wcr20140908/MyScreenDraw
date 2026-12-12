@@ -140,8 +140,10 @@ def beta_state(source, release):
         if type(release.get('draft')) is not bool or release.get('prerelease') is not True:
             raise publisher.PublicationError('Beta must remain a GitHub prerelease')
         return 'staged' if release['draft'] else 'public'
-    if source == 'gitcode' and release.get('prerelease') is True and release.get('release_status') in ('pre', 'latest'):
-        return 'staged' if release['release_status'] == 'pre' else 'public'
+    if source == 'gitcode' and release.get('prerelease') is True and release.get('release_status') == 'pre':
+        # GitCode 'pre' is a public prerelease, not a private draft. Never
+        # promote a beta to 'latest' (stable) after uploading its attachments.
+        return 'public'
     raise publisher.PublicationError('Beta provider state is not confirmed')
 
 
@@ -167,7 +169,8 @@ def upload_bytes(source, release, tag, file):
         if urllib.parse.urlsplit(url).hostname != 'file.gitcode.com':
             raise publisher.PublicationError('Unexpected GitCode upload host')
     publisher.require_https(url)
-    headers.update({'Content-Length': str(file.stat().st_size), 'Content-Type': 'application/octet-stream'})
+    headers['Content-Length'] = str(file.stat().st_size)
+    headers.setdefault('Content-Type', 'application/octet-stream')
     try:
         with file.open('rb') as stream:
             request = urllib.request.Request(url, data=stream, method=method, headers=headers)
@@ -216,14 +219,14 @@ def publish(root, directory, commit, source, resume=False):
             body['release_status'] = 'pre'
         release = publisher.api(source, method='POST', body=body)
         state = beta_state(source, release)
-        if state != 'staged':
-            raise publisher.PublicationError('Beta was not staged')
+        if state != ('staged' if source == 'github' else 'public'):
+            raise publisher.PublicationError('Beta provider state is not confirmed')
     read = lambda: publisher.api(source, '/' + str(release['id'])) if source == 'github' else publisher.api(source, '/tags/' + tag)
     for file in files:
         publisher.verify_frozen_file(file, frozen[file])
         found = [a for a in publisher.attachments(source, release) if a.get('name') == file.name]
         if not found:
-            if state != 'staged':
+            if state != 'staged' and source != 'gitcode':
                 raise publisher.PublicationError('Cannot add assets to an already public beta')
             upload_bytes(source, release, tag, file)
             release = read()
@@ -231,17 +234,15 @@ def publish(root, directory, commit, source, resume=False):
     verify_beta(root, directory, commit)
     for file in files:
         publisher.verify_frozen_file(file, frozen[file])
-    if state == 'staged':
-        suffix = '/' + str(release['id']) if source == 'github' else '/' + tag
-        body = dict(prerelease=True, draft=False, make_latest='false') if source == 'github' else dict(
-            name=f'MyScreenDraw {tag}', body=notes, prerelease=True, release_status='latest')
-        release = publisher.api(source, suffix, method='PATCH', body=body)
+    if source == 'github' and state == 'staged':
+        release = publisher.api(source, '/' + str(release['id']), method='PATCH',
+                                body=dict(prerelease=True, draft=False, make_latest='false'))
     if beta_state(source, release) != 'public':
         raise publisher.PublicationError('Published beta state not confirmed')
     for file in files:
         publisher.verify_attachment(source, release, tag, file, public=True, expected=frozen[file])
     verify_downloaded_manifest(archive, verify_descriptor(descriptor.read_bytes(), tag, archive.name))
-    return {'source': source, 'tag': tag, 'release_id': release['id'], 'prerelease': True,
+    return {'source': source, 'tag': tag, 'release_id': release.get('id', tag), 'prerelease': True,
             'public_attachments_verified': True, 'commit': commit, 'zip_sha256': receipt['zip_sha256']}
 
 

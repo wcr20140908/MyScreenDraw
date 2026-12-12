@@ -4,7 +4,7 @@
 
 MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课堂工具。它可以覆盖在课件、浏览器或桌面应用之上书写，也可以切换到多页白板完成板书、导入素材和导出课程结果。
 
-当前版本 **v6.5.0-beta.1** 已在 GitHub 作为预览版发布。想请大家在常用的教学屏上试一试：**工具栏看不看得清、笔触顺不顺、手掌擦准不准**。在设置里选择 **GitHub 来源 → 预览版** 即可检查更新，也可以从 [Beta 1 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1)下载。试用步骤和反馈重点见 [Beta 1 试用指南](docs/beta1-tryout.md)。本版暂未同步 GitCode。
+当前版本 **v6.5.0-beta.1** 已在 GitHub 和 GitCode 作为预览版发布。想请大家在常用的教学屏上试一试：**工具栏看不看得清、笔触顺不顺、手掌擦准不准**。在设置里选择任一更新来源和 **预览版** 即可检查更新，也可以从 [GitHub 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1)或 [GitCode 发布列表](https://gitcode.com/wcr20140908/MyScreenDraw/releases)下载。两平台附件字节一致，试用步骤和反馈重点见 [Beta 1 试用指南](docs/beta1-tryout.md)。
 
 手掌擦和双人白板各有一节练习，在 **工具 → 软件使用教学 → 功能实操**。练习不改原板书。实际使用双人白板时，从白板右下角点「双人」。其余新功能（立体几何、ClassIsland 联动等）见 [6.5.0 开发记录](docs/development-6.5.0.md)。
 
@@ -21,7 +21,7 @@ MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课�
 
 ## 下载与安装
 
-**Beta 1 试用版（GitHub）：** [发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) · [Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip.sha256)。下方是最新正式版的下载与安装说明。
+**Beta 1 试用版：** [GitHub 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) · [GitHub Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip) · [GitCode Windows x64 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.5.0-beta.1/attach_files/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip/download) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip.sha256)。下方是最新正式版的下载与安装说明。
 
 - [GitHub v6.4.0 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
 - [GitHub Windows x64 便携 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip)

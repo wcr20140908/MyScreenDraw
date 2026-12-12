@@ -30,7 +30,7 @@ python -m pip install -r requirements.lock -r requirements-build.lock -r require
 
 稳定版脚本仍只接受稳定版本，不通过放宽它的门禁来发布 Beta。`scripts/beta_release.py` 是单独的预发布入口：用已验证的本地候选封装非 CI 的 `prerelease` 清单，保留原 EXE 和资源，重做两次固定 ZIP、解压内容和两次离屏启动，再绑定干净提交、源码摘要及通过的测试报告生成 Beta 收据。
 
-`sign_update.py --beta-directory <目录>` 只对这个收据绑定的 Beta 字节签名；客户端仍使用原有内置公钥验证。GitHub 先建草稿，上传三份附件并回下载核对后才公开，始终保持 `prerelease: true`，不变成最新稳定版。GitCode 也需确认预发布标记、实际公开状态及同一附件字节。缺少平台凭据或验证失败时记录阻碍，不把另一平台的成功当作双平台成功。已存在的不同附件或标签不能覆盖。
+`sign_update.py --beta-directory <目录>` 只对这个收据绑定的 Beta 字节签名；客户端仍使用原有内置公钥验证。GitHub 先建草稿，上传三份附件并回下载核对后才公开，始终保持 `prerelease: true`，不变成最新稳定版。GitCode 的 `release_status: pre` 是公开预发布，不是私有草稿；Beta 不改成 `latest`。上传时保留签名 URL 返回的全部存储头，尤其 `Content-Type`，并核验匿名元数据与附件。缺少平台凭据或验证失败时记录阻碍，不把另一平台的成功当作双平台成功。已存在的不同附件或标签不能覆盖。
 
 ## build.ps1 的实际步骤
 

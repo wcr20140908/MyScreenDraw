@@ -4,7 +4,7 @@
 
 MyScreenDraw is an open-source annotation, whiteboard, and classroom toolkit for Windows classroom touch displays. It can draw over slides, browsers, and desktop applications, or switch to a multi-page whiteboard for board work, imported material, and lesson exports.
 
-Current version **v6.5.0-beta.1** is published on GitHub as a prerelease. The beta asks three questions on your usual classroom display: **Can you read the toolbar over different backgrounds? Do strokes look right as you write and lift? Does palm erasing remove only what you intend?** Select **GitHub → Preview** in update settings, or download from the [Beta 1 release page](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1). See the [trial guide (Chinese)](docs/beta1-tryout.md) for setup, test steps, and what to report. This beta is not yet available on GitCode.
+Current version **v6.5.0-beta.1** is published on GitHub and GitCode as a prerelease, with identical attachments. The beta asks three questions on your usual classroom display: **Can you read the toolbar over different backgrounds? Do strokes look right as you write and lift? Does palm erasing remove only what you intend?** Choose either update source and **Preview** in settings, or use the [GitHub release page](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) or [GitCode releases](https://gitcode.com/wcr20140908/MyScreenDraw/releases). See the [trial guide (Chinese)](docs/beta1-tryout.md) for setup, test steps, and what to report.
 
 Try the new palm eraser and dual whiteboard lessons under **Tools → Software tutorials → Feature practice**. The lessons leave your original board alone. In regular use, choose **Two students** at the bottom right of the whiteboard. See the [6.5.0 development record (Chinese)](docs/development-6.5.0.md) for other changes, including solid geometry and ClassIsland integration.
 
@@ -21,7 +21,7 @@ See the [current guide](docs/user-guide.md) for installation and usage, or the [
 
 ## Download and install
 
-**Beta 1 trial (GitHub):** [Release page](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) · [Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip.sha256). The links and instructions below are for the latest stable release.
+**Beta 1 trial:** [GitHub release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) · [GitHub Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip) · [GitCode Windows x64 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.5.0-beta.1/attach_files/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip/download) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip.sha256). The links and instructions below are for the latest stable release.
 
 - [GitHub v6.4.0 release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
 - [GitHub Windows x64 portable ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip)
