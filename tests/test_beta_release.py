@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import zipfile
 import urllib.parse
 from types import SimpleNamespace
 
@@ -141,3 +142,70 @@ def test_signer_uses_explicit_beta_receipt_and_original_client_trust_key(monkeyp
     assert manifest['sha256'] == accepted['zip_sha256']
     with pytest.raises(ValueError, match='stable version'):
         sign_update.descriptor_for(tmp_path, 'c' * 40, keypath)
+
+
+@pytest.fixture
+def sealed_beta(monkeypatch, tmp_path):
+    from test_release_artifact import fake_pe
+    version = '6.0.0-beta.1'
+    monkeypatch.setattr(beta, 'VERSION', version)
+    monkeypatch.setattr(beta.artifact, 'verify_repository', lambda *args: None)
+    root = tmp_path
+    for name in beta.artifact.SOURCE_REQUIRED:
+        (root / name).write_text('synthetic release input')
+    candidate = root / 'candidate'
+    (candidate / 'validated').mkdir(parents=True)
+    snapshot = beta.artifact.source_snapshot(root)
+    (candidate / 'source.json').write_text(json.dumps(snapshot))
+    name = beta.artifact.preview_artifact_name(version)
+    exe = fake_pe()
+    manifest = dict(beta._manifest(version, hashlib.sha256(exe).hexdigest()), ci_validation_only=True)
+    files = {name: b'dependency' for name in beta.artifact.REQUIRED_FILES}
+    files.update({'_internal/python311.dll': b'runtime', 'MyScreenDraw.exe': exe,
+                  'RELEASE-MANIFEST.json': json.dumps(manifest).encode()})
+    with zipfile.ZipFile(candidate / 'validated' / name, 'w') as stream:
+        for name, data in files.items():
+            stream.writestr(name, data)
+    name = beta.artifact.preview_artifact_name(version)
+    checked = beta.artifact.validate_release_zip(candidate / 'validated' / name, version, root=root, preview=True)
+    (candidate / 'validated/preview-receipt.json').write_text(json.dumps(dict(checked,
+        source_sha256=beta.artifact.source_hash(snapshot))))
+    report = root / 'results.xml'
+    report.write_text('<testsuite tests="2" errors="0" failures="0"/>')
+    startup_calls = []
+    # Structurally valid PE is never executed; only startup is substituted.
+    monkeypatch.setattr(beta, 'frozen_startup', startup_calls.append)
+    output = root / 'published'
+    result = beta.seal(root, candidate, output, 'c' * 40, [report])
+    return root, candidate, output, result, startup_calls
+
+
+def test_seal_changes_only_manifest_and_requires_two_startup_checks(sealed_beta):
+    root, candidate, output, result, startups = sealed_beta
+    assert len(startups) == 2
+    assert result['prerelease'] is True and result['ci_validation_only'] is False
+    name = beta.artifact.preview_artifact_name(beta.VERSION)
+    with zipfile.ZipFile(candidate / 'validated' / name) as old, zipfile.ZipFile(output / name) as new:
+        assert set(old.namelist()) == set(new.namelist())
+        assert all(old.read(p) == new.read(p) for p in old.namelist() if p != 'RELEASE-MANIFEST.json')
+    assert beta.verify_beta(root, output, 'c' * 40) == result
+
+
+@pytest.mark.parametrize('problem', ['source', 'report', 'checksum', 'acceptance', 'commit'])
+def test_verify_sealed_beta_rejects_changed_inputs_before_signing(sealed_beta, problem):
+    root, candidate, output, result, _ = sealed_beta
+    if problem == 'source':
+        (root / 'main.py').write_text('changed input')
+    elif problem == 'report':
+        (root / 'results.xml').write_text('<testsuite tests="2" errors="1"/>')
+    elif problem == 'checksum':
+        (output / (result['artifact'] + '.sha256')).write_text('wrong checksum')
+    else:
+        receipt = json.loads((output / 'beta-receipt.json').read_text())
+        if problem == 'commit':
+            receipt['source_commit'] = 'd' * 40
+        else:
+            receipt['acceptance']['checks']['staging_smoke'] = False
+        (output / 'beta-receipt.json').write_text(json.dumps(receipt))
+    with pytest.raises(ValueError):
+        beta.verify_beta(root, output, 'c' * 40)
