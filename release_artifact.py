@@ -388,8 +388,10 @@ def _members(archive, teaching=None):
     return members
 
 
-def validate_release_zip(path, version, *, root=None, preview=False):
-    name_for_version = (preview_artifact_name if preview else artifact_name)(version)
+def validate_release_zip(path, version, *, root=None, preview=False, beta_release=False):
+    if preview and beta_release:
+        raise ValueError('validation-only and published beta modes are exclusive')
+    name_for_version = (preview_artifact_name if preview or beta_release else artifact_name)(version)
     teaching = _release_teaching(root, version)
     path = Path(path)
     if path.stat().st_size > 512 * 1024 ** 2:
@@ -425,6 +427,9 @@ def validate_release_zip(path, version, *, root=None, preview=False):
                 raise ValueError('manifest version mismatch')
             if preview and manifest.get('ci_validation_only') is not True:
                 raise ValueError('beta archives must be marked validation-only')
+            if beta_release and (manifest.get('prerelease') is not True
+                    or manifest.get('ci_validation_only') is not False):
+                raise ValueError('published beta requires a non-CI prerelease manifest')
             if manifest.get('executable') != 'MyScreenDraw.exe' or manifest.get('hash_algorithm') != 'SHA-256':
                 raise ValueError('invalid manifest executable/hash algorithm')
             exe = archive.read('MyScreenDraw.exe')
@@ -440,8 +445,8 @@ def validate_release_zip(path, version, *, root=None, preview=False):
             'zip_sha256': before, 'exe_sha256': exe_hash}
 
 
-def check_extracted(path, directory, version, *, root=None, preview=False):
-    result = validate_release_zip(path, version, root=root, preview=preview)
+def check_extracted(path, directory, version, *, root=None, preview=False, beta_release=False):
+    result = validate_release_zip(path, version, root=root, preview=preview, beta_release=beta_release)
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
             target = safe_path(Path(directory) / info.filename, directory)

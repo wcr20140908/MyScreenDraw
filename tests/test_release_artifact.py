@@ -113,6 +113,28 @@ class ReleaseArtifactTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'stable version'):
             artifact.artifact_name(version)
 
+    def test_published_beta_requires_explicit_mode_and_non_ci_manifest(self):
+        version = '6.0.0-beta.1'
+        self.write_zip(version=version)
+        with zipfile.ZipFile(self.zip) as archive:
+            manifest = json.loads(archive.read('RELEASE-MANIFEST.json').decode('utf-8-sig'))
+        manifest.update(prerelease=True, ci_validation_only=False)
+        self.write_zip(version=version, extras={'RELEASE-MANIFEST.json': json.dumps(manifest)})
+        checked = artifact.validate_release_zip(self.zip, version, beta_release=True)
+        self.assertEqual(checked['artifact'], artifact.preview_artifact_name(version))
+        with self.assertRaisesRegex(ValueError, 'stable version'):
+            artifact.validate_release_zip(self.zip, version)
+        with self.assertRaisesRegex(ValueError, 'validation-only'):
+            artifact.validate_release_zip(self.zip, version, preview=True)
+        with self.assertRaisesRegex(ValueError, 'exclusive'):
+            artifact.validate_release_zip(self.zip, version, preview=True, beta_release=True)
+        for field, value in (('prerelease', False), ('prerelease', 1), ('ci_validation_only', True), ('ci_validation_only', None)):
+            with self.subTest(field=field, value=value):
+                wrong = dict(manifest, **{field: value})
+                self.write_zip(version=version, extras={'RELEASE-MANIFEST.json': json.dumps(wrong)})
+                with self.assertRaisesRegex(ValueError, 'non-CI prerelease'):
+                    artifact.validate_release_zip(self.zip, version, beta_release=True)
+
     def test_old_version_rejected_even_with_current_filename(self):
         self.write_zip(version='6.0.0-beta.8')
         with self.assertRaisesRegex(ValueError, 'version'):

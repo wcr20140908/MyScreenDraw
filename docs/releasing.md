@@ -26,6 +26,12 @@ python -m pip install -r requirements.lock -r requirements-build.lock -r require
 
 下面记录正式流程的脚本步骤；`build.ps1` 当前仍锁定开发版本并调用只接受稳定版本的封存门禁，不要把它当作本地 Beta 校验方式，也不要放宽正式门禁来发布试用包。`create_release.ps1`、签名入口和已发布的 6.4.0 不变。
 
+## 显式 Beta 发布入口
+
+稳定版脚本仍只接受稳定版本，不通过放宽它的门禁来发布 Beta。`scripts/beta_release.py` 是单独的预发布入口：用已验证的本地候选封装非 CI 的 `prerelease` 清单，保留原 EXE 和资源，重做两次固定 ZIP、解压内容和两次离屏启动，再绑定干净提交、源码摘要及通过的测试报告生成 Beta 收据。
+
+`sign_update.py --beta-directory <目录>` 只对这个收据绑定的 Beta 字节签名；客户端仍使用原有内置公钥验证。GitHub 先建草稿，上传三份附件并回下载核对后才公开，始终保持 `prerelease: true`，不变成最新稳定版。GitCode 也需确认预发布标记、实际公开状态及同一附件字节。缺少平台凭据或验证失败时记录阻碍，不把另一平台的成功当作双平台成功。已存在的不同附件或标签不能覆盖。
+
 ## build.ps1 的实际步骤
 
 1. 校验当前开发版本为 6.5.0-beta.1，检查路径边界，清理 `build/`、`dist/`，构建配套插件后记录源码快照。
