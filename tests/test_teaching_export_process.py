@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """C01-C10 share one real private offscreen process; no native input."""
 import hashlib
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -20,11 +21,28 @@ anchor = 'chapters = ' + repr(NINE_CHAPTERS)
 assert anchor in NINE_BRIDGE
 BRIDGE = NINE_BRIDGE.replace(anchor, 'chapters = ' + repr(CHAPTERS))
 BRIDGE = BRIDGE.replace('time.monotonic() + 130', 'time.monotonic() + 150')
+
+
+def material_only_widget_grab(original):
+    """Allow internal whiteboard material pixels, never exporter/widget captures."""
+    def guarded(widget, *args, **kwargs):
+        import sys
+        from toolbar_materials import MaterialLayer
+        caller = sys._getframe(1)
+        layer = caller.f_locals.get('self')
+        if (caller.f_code is MaterialLayer._source_image.__code__
+                and isinstance(layer, MaterialLayer)
+                and layer.context == 'whiteboard' and layer.canvas_source is widget):
+            return original(widget, *args, **kwargs)
+        raise AssertionError('widget capture forbidden')
+    return guarded
+
+
 BRIDGE = BRIDGE.replace('from PyQt6.QtWidgets import QDialog, QMessageBox', '''from PyQt6.QtWidgets import QDialog, QMessageBox, QProgressDialog, QProgressBar, QPushButton, QWidget
 from PyQt6.QtGui import QImageReader
 from PyQt6.QtPdf import QPdfDocument
 from PyQt6.QtSvg import QSvgRenderer
-QWidget.grab = lambda *args: (_ for _ in ()).throw(AssertionError('widget capture forbidden'))''')
+''' + inspect.getsource(material_only_widget_grab) + '\nQWidget.grab = material_only_widget_grab(QWidget.grab)')
 anchor = "        elif chapter.startswith('c09.'):"
 assert anchor in BRIDGE
 BRIDGE = BRIDGE.replace(anchor, r'''        elif chapter.startswith('c10.'):
@@ -86,13 +104,14 @@ BRIDGE = BRIDGE.replace(anchor, r'''        elif chapter.startswith('c10.'):
         elif chapter.startswith('c09.'):''')
 
 
-def run_course_process(parent_coordinator, tmp_path, monkeypatch, *, chapters, bridge_source, expected_steps):
+def run_course_process(parent_coordinator, tmp_path, monkeypatch, *, chapters, bridge_source, expected_steps,
+                       via_center=False, child_exit_marker=None):
     import main
     panel, coordinator = parent_coordinator
     def forbidden(*args, **kwargs):
         raise AssertionError('capture forbidden')
     monkeypatch.setattr(QScreen, 'grabWindow', forbidden)
-    monkeypatch.setattr(QWidget, 'grab', forbidden)
+    monkeypatch.setattr(QWidget, 'grab', material_only_widget_grab(QWidget.grab))
     monkeypatch.setattr(main.ControlPanel, 'grab_screen', forbidden)
     stderr = tmp_path/'export-child.stderr'
     original_stderr = QProcess.setStandardErrorFile
@@ -122,7 +141,13 @@ def run_course_process(parent_coordinator, tmp_path, monkeypatch, *, chapters, b
     history, redo = panel.canvas.undo_stack, panel.canvas.redo_stack
     before = (panel.project_path, panel.project_dirty, panel.canvas.draw_state, panel.canvas.current_page,
               set(panel.canvas.selected_ids), panel.lifecycle.state, len(history), len(redo))
-    assert coordinator.start(chapters[0].split('.')[0], chapters[0])
+    if via_center:
+        assert panel.open_teaching_center()
+        assert coordinator.center.select_chapter(chapters[0].split('.')[0], chapters[0])
+        coordinator.center.start_button.click()
+        assert coordinator.session.process is not None
+    else:
+        assert coordinator.start(chapters[0].split('.')[0], chapters[0])
     process = coordinator.session.process
     until(lambda: coordinator.session.phase == 'running')
     exits=[]
@@ -148,7 +173,10 @@ def run_course_process(parent_coordinator, tmp_path, monkeypatch, *, chapters, b
     assert hashes() == original_hashes
     proof['parent_original_hashes'] = original_hashes
     proof['private_root'] = str(root)
-    coordinator.session.request_stop('Tutorial chapters accepted')
+    if child_exit_marker:
+        (coordinator.session.paths.data_dir / child_exit_marker).touch(exist_ok=False)
+    else:
+        coordinator.session.request_stop('Tutorial chapters accepted')
     until(lambda: coordinator.session.phase == 'stopped', diagnostic=diagnostic)
     assert exits == [(0, str(QProcess.ExitStatus.NormalExit))] and coordinator.session.process is None
     assert coordinator.session.restore.call_count == 1 and not root.exists()
@@ -165,3 +193,21 @@ def run_course_process(parent_coordinator, tmp_path, monkeypatch, *, chapters, b
 def test_ten_courses_314_steps_one_process_preserves_parent_files_and_cleans_up(parent_coordinator, tmp_path, monkeypatch):
     run_course_process(parent_coordinator, tmp_path, monkeypatch,
                        chapters=CHAPTERS, bridge_source=BRIDGE, expected_steps=324)
+
+
+def test_widget_capture_guard_allows_only_material_owned_canvas(monkeypatch):
+    import pytest
+    from toolbar_materials import MaterialLayer
+    canvas, surface = QWidget(), QWidget()
+    canvas.resize(120, 100)
+    canvas.content_revision, canvas.board_style = 1, 'WHITE'
+    canvas.show()
+    surface.resize(60, 40)
+    layer = MaterialLayer(surface)
+    layer.set_canvas_source(canvas)
+    monkeypatch.setattr(QWidget, 'grab', material_only_widget_grab(QWidget.grab))
+    assert not layer._source_image().isNull()
+    with pytest.raises(AssertionError, match='widget capture forbidden'):
+        canvas.grab()
+    with pytest.raises(AssertionError, match='widget capture forbidden'):
+        surface.grab()

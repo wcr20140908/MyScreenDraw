@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Settings cards for directly enabling fixed software process names."""
+"""Settings cards for built-in and explicitly authorized custom process names."""
 from dataclasses import replace
 from collections.abc import Mapping
 from PyQt6.QtCore import QFileInfo, QSignalBlocker, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileIconProvider,
-                            QFrame, QHBoxLayout, QLabel, QScrollArea, QSizePolicy,
+                            QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPushButton,
+                            QScrollArea, QSizePolicy,
                             QVBoxLayout, QWidget)
-from software_guard import GuardSettings, TARGETS, TARGET_BY_ID
+from software_guard import (GuardSettings, TARGETS, MAX_CUSTOM_PROCESSES,
+                            custom_target, normalize_custom_process_name)
 from wrapping_controls import WrappingCheckBox
 
 
@@ -166,10 +168,12 @@ class SoftwareGuardWidget(QWidget):
     changed = pyqtSignal(object)
 
     def __init__(self, parent=None, *, value=None, confirm_enable=None, translator=None,
-                 icon_provider=None, theme=None):
+                 icon_provider=None, theme=None, manage_window=None, unmanage_window=None):
         super().__init__(parent)
         self.tr = translator or (lambda text: text)
         self.confirm_enable = confirm_enable
+        self.manage_window, self.unmanage_window = manage_window, unmanage_window
+        self._custom_confirmation = None
         self.setObjectName("softwareGuardWidget")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 8, 0, 0)
@@ -194,6 +198,36 @@ class SoftwareGuardWidget(QWidget):
         cards_layout = QVBoxLayout(content)
         cards_layout.setContentsMargins(0, 0, 0, 0)
         cards_layout.setSpacing(10)
+        self._theme = theme
+        self.custom_cards = {}
+        custom_title = QLabel(self.tr("自定义进程名"))
+        custom_title.setTextFormat(Qt.TextFormat.PlainText)
+        cards_layout.addWidget(custom_title)
+        self.custom_warning = QLabel(self.tr(
+            "警告：启用后会强制结束当前用户会话中所有同名进程，未保存的内容可能丢失。"
+            "请核对任务管理器中的 .exe 名称；系统进程、本程序和 PowerPoint 不允许添加。新增项默认关闭。"))
+        self.custom_warning.setTextFormat(Qt.TextFormat.PlainText)
+        self.custom_warning.setWordWrap(True)
+        cards_layout.addWidget(self.custom_warning)
+        entry = QHBoxLayout()
+        self.custom_name_edit = QLineEdit()
+        self.custom_name_edit.setPlaceholderText(self.tr("例如 ClassroomBoard.exe"))
+        self.custom_name_edit.setAccessibleName(self.tr("自定义进程名（含 .exe）"))
+        self.custom_name_edit.setMaxLength(120)
+        self.custom_add_button = QPushButton(self.tr("添加"))
+        self.custom_add_button.clicked.connect(self._add_custom)
+        self.custom_name_edit.returnPressed.connect(self._add_custom)
+        entry.addWidget(self.custom_name_edit, 1)
+        entry.addWidget(self.custom_add_button)
+        cards_layout.addLayout(entry)
+        self.custom_feedback = QLabel()
+        self.custom_feedback.setTextFormat(Qt.TextFormat.PlainText)
+        self.custom_feedback.setWordWrap(True)
+        self.custom_feedback.hide()
+        cards_layout.addWidget(self.custom_feedback)
+        self.custom_layout = QVBoxLayout()
+        self.custom_layout.setContentsMargins(0, 0, 0, 0)
+        cards_layout.addLayout(self.custom_layout)
         self.cards = {}
         kwargs = dict(confirm_enable=self._confirm, translator=self.tr, icon_provider=icon_provider, theme=theme)
         for target in TARGETS:
@@ -216,14 +250,85 @@ class SoftwareGuardWidget(QWidget):
         self.apply_theme(theme)
 
     def apply_theme(self, theme):
+        self._theme = theme
         colors = _colors(theme)
         self.setStyleSheet(f"""
             QWidget#softwareGuardWidget, QWidget#softwareGuardList, QWidget#softwareGuardViewport {{background:{colors['panel']}; color:{colors['text']};}}
             QLabel, QCheckBox {{color:{colors['text']}; background:transparent;}}
             QScrollArea#softwareGuardScroll {{border:none; background:{colors['panel']};}}
         """)
-        for card in self.cards.values():
+        for card in (*self.cards.values(), *self.custom_cards.values()):
             card.apply_theme(theme)
+
+    def _confirm_custom(self, target):
+        # Custom names need their own warning even when built-in entries are direct toggles.
+        box = QMessageBox(QMessageBox.Icon.Warning, self.tr("启用自定义进程查杀"),
+            self.tr("将持续强制结束当前用户会话中所有同名进程：") + "\n\n" + target.name + "\n\n" +
+            self.tr("这些程序未保存的内容可能永久丢失，也可能影响其他软件。确认名称无误后再启用；取消可保持关闭。"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.button(QMessageBox.StandardButton.Yes).setText(self.tr("确认风险并启用"))
+        box.button(QMessageBox.StandardButton.Cancel).setText(self.tr("取消"))
+        box.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        box.setEscapeButton(QMessageBox.StandardButton.Cancel)
+        self._custom_confirmation = box
+        try:
+            if self.manage_window is not None:
+                self.manage_window(box)
+            return box.exec() == QMessageBox.StandardButton.Yes
+        finally:
+            self._custom_confirmation = None
+            if self.unmanage_window is not None:
+                self.unmanage_window(box)
+            box.deleteLater()
+
+    def hideEvent(self, event):
+        if self._custom_confirmation is not None:
+            self._custom_confirmation.reject()
+        super().hideEvent(event)
+
+    def _append_custom(self, name, enabled=False):
+        card = SoftwareGuardCard(custom_target(name), confirm_enable=self._confirm_custom,
+                                 translator=self.tr, theme=self._theme)
+        remove = QPushButton(self.tr("移除"))
+        remove.setAccessibleName(self.tr("移除自定义进程") + " " + name)
+        remove.clicked.connect(lambda _=False, name=name: self._remove_custom(name))
+        card.layout().addWidget(remove)
+        card.changed.connect(self._edited)
+        card.set_value(enabled)
+        self.custom_cards[name] = card
+        self.custom_layout.addWidget(card)
+
+    def _add_custom(self):
+        try:
+            name = normalize_custom_process_name(self.custom_name_edit.text())
+            if name in self.custom_cards:
+                raise ValueError("duplicate_process_name")
+            if len(self.custom_cards) >= MAX_CUSTOM_PROCESSES:
+                raise ValueError("too_many_custom_processes")
+        except ValueError as error:
+            messages = {
+                "invalid_process_name": "请输入单个完整 .exe 名称，不要填写路径、通配符或命令参数。",
+                "protected_process_name": "此名称受保护，不能添加：系统进程、本程序、Python 或 PowerPoint。",
+                "built_in_process_name": "此进程已包含在内置列表中，请使用对应开关。",
+                "duplicate_process_name": "此进程名已经添加。",
+                "too_many_custom_processes": "最多添加 32 个自定义进程，请先移除不再使用的条目。",
+            }
+            self.custom_feedback.setText(self.tr(messages[str(error)]))
+            self.custom_feedback.show()
+            return
+        self._append_custom(name)
+        self.custom_name_edit.clear()
+        self.custom_feedback.setText(self.tr("已添加，当前关闭。核对名称后勾选启用。"))
+        self.custom_feedback.show()
+        self._edited()
+
+    def _remove_custom(self, name):
+        card = self.custom_cards.pop(name)
+        self.custom_layout.removeWidget(card)
+        card.hide()
+        card.deleteLater()
+        self._edited()
 
     def _confirm(self, target):
         return (self.confirm_enable(target) is True if self.confirm_enable is not None
@@ -232,10 +337,18 @@ class SoftwareGuardWidget(QWidget):
     def value(self):
         return GuardSettings(frozenset(key for key, card in self.cards.items() if card.value()),
                              False,
-                             {"hite_annotation": "annotation"} if self.annotation_checkbox.isChecked() else {}).to_value()
+                             {"hite_annotation": "annotation"} if self.annotation_checkbox.isChecked() else {},
+                             {name: card.value() for name, card in self.custom_cards.items()}).to_value()
 
     def set_value(self, value):
         settings = GuardSettings.from_value(value)
+        for card in self.custom_cards.values():
+            self.custom_layout.removeWidget(card)
+            card.hide()
+            card.deleteLater()
+        self.custom_cards.clear()
+        for name, enabled in settings.custom_processes.items():
+            self._append_custom(name, enabled)
         for key, card in self.cards.items():
             card.set_value(key in settings.enabled)
         seewo_enabled = settings.continuous_seewo5 or bool(settings.enabled & {

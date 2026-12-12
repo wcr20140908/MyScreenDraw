@@ -5,7 +5,8 @@ import re
 from dataclasses import asdict
 from PyQt6.QtCore import QObject, QTimer
 from software_guard import (GuardController, GuardEngine, GuardSettings, TARGET_BY_ID,
-    TrustedProductIdentity, WindowsProcessAdapter, _CtypesWin32, _path, is_hite_camera)
+    TrustedProductIdentity, WindowsProcessAdapter, _CtypesWin32, _path, is_hite_camera,
+    target_for_id)
 
 # Product resource evidence must agree with the selected catalog entry. This is
 # a user-authorized local pin, not a claim of a vendor signature verification.
@@ -87,13 +88,13 @@ def _host_allowed(panel):
     lifecycle = getattr(panel, "lifecycle", None)
     return not (getattr(panel, "_teaching_suspended", False)
         or getattr(panel, "_profile_apply_in_progress", False)
-        or (context is not None and (not context.ui_active or getattr(context.paths, "practice", False)))
+        or (context is not None and (not context.ui_active or getattr(context, "embedded", False) or getattr(context.paths, "practice", False)))
         or (lifecycle is not None and (lifecycle.is_exiting() or lifecycle._quit_dialog_showing))
         or getattr(panel, "_update_installing", False))
 
 
 def restore_after_guard(panel, target, outcome, mode, *, authorize_mode=None):
-    if not outcome.exited or not _host_allowed(panel) or target.id not in TARGET_BY_ID:
+    if not outcome.exited or not _host_allowed(panel) or target_for_id(target.id) is None:
         return False
     if mode not in ("whiteboard", "annotation"):
         return False
@@ -185,8 +186,11 @@ class SoftwareGuardIntegration(QObject):
 
     def create_widget(self, parent=None):
         from software_guard_ui import SoftwareGuardWidget
+        lifecycle = getattr(self.panel, "lifecycle", None)
         self.widget = SoftwareGuardWidget(parent, value=self.value, confirm_enable=self.confirm_enable,
-            icon_provider=self.icon_for, theme=self._widget_theme())
+            icon_provider=self.icon_for, theme=self._widget_theme(),
+            manage_window=getattr(lifecycle, "register_teaching_window", None),
+            unmanage_window=getattr(lifecycle, "unregister_tool_window", None))
         self.widget.setMinimumHeight(340)
         self.widget.changed.connect(self.changed)
         return self.widget

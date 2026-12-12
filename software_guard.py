@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Opt-in termination of fixed teaching software process names.
+"""Opt-in termination of selected teaching software and custom process names.
 
 The host owns settings and restores its whiteboard after a confirmed process exit.
 Native actions are bound to the current user's process instance and session.
@@ -12,8 +12,10 @@ import ntpath
 import queue
 import os
 import re
+import sys
 import threading
 import time
+import unicodedata
 import weakref
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -64,6 +66,54 @@ def is_hite_camera(*names):
     """Permanent deny evidence, including renamed/version-suffixed camera products."""
     return any("hitecamera" in re.sub(r"[\s_.-]+", "", name.casefold())
                or "鸿合视频展台" in name for name in names)
+
+
+_PROTECTED_PROCESS_NAMES = frozenset({
+    "system.exe", "registry.exe", "smss.exe", "csrss.exe", "wininit.exe",
+    "winlogon.exe", "services.exe", "lsass.exe", "lsaiso.exe", "svchost.exe",
+    "fontdrvhost.exe", "dwm.exe", "sihost.exe", "explorer.exe", "taskhostw.exe",
+    "runtimebroker.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe",
+    "securityhealthservice.exe", "msmpeng.exe", "myscreendraw.exe",
+    "python.exe", "pythonw.exe", "python3.exe", "python3w.exe", "py.exe",
+    "powerpnt.exe",
+})
+_CUSTOM_PREFIX = "custom:"
+MAX_CUSTOM_PROCESSES = 32
+
+
+def normalize_custom_process_name(value):
+    """A single literal executable name; never a path, command or pattern."""
+    if not isinstance(value, str):
+        raise ValueError("invalid_process_name")
+    name = value.strip().casefold()
+    if (not 5 <= len(name) <= 120 or not name.endswith(".exe")
+            or name.startswith((".", " ")) or name[:-4].endswith((".", " "))
+            or any(c in '<>:"/\\|?*' or unicodedata.category(c).startswith("C") for c in name)):
+        raise ValueError("invalid_process_name")
+    if (name in _PROTECTED_PROCESS_NAMES or name == ntpath.basename(sys.executable).casefold()
+            or is_hite_camera(name)):
+        raise ValueError("protected_process_name")
+    if name in {exe for target in TARGETS for exe in target.executables + target.helper_executables}:
+        raise ValueError("built_in_process_name")
+    return name
+
+
+def custom_target(name):
+    name = normalize_custom_process_name(name)
+    return TargetSpec(_CUSTOM_PREFIX + name, name, (name,), note="用户明确启用的自定义进程名")
+
+
+def target_for_id(target_id):
+    target = TARGET_BY_ID.get(target_id)
+    if target is not None:
+        return target
+    if isinstance(target_id, str) and target_id.startswith(_CUSTOM_PREFIX):
+        try:
+            target = custom_target(target_id[len(_CUSTOM_PREFIX):])
+            return target if target.id == target_id else None
+        except ValueError:
+            pass
+    return None
 
 
 
@@ -255,6 +305,9 @@ class ProcessNamePolicy(GuardPolicy):
     def __init__(self, principal, enabled):
         super().__init__(principal)
         self.targets = tuple(target for target in TARGETS if target.id in enabled and target.executables)
+        self.targets += tuple(target for target_id in sorted(enabled)
+                              if target_id not in TARGET_BY_ID
+                              and (target := target_for_id(target_id)) is not None)
 
     def supports(self, target_id):
         return any(target.id == target_id for target in self.targets)
@@ -280,6 +333,7 @@ class GuardSettings:
     enabled: frozenset[str] = field(default_factory=frozenset)
     continuous_seewo5: bool = False
     post_actions: Mapping[str, str] = field(default_factory=dict)
+    custom_processes: Mapping[str, bool] = field(default_factory=dict)
 
     def __post_init__(self):
         enabled = frozenset(self.enabled)
@@ -290,17 +344,35 @@ class GuardSettings:
             raise ValueError("unapproved_post_action")
         object.__setattr__(self, "enabled", enabled)
         object.__setattr__(self, "post_actions", MappingProxyType(actions))
+        if not isinstance(self.custom_processes, Mapping) or len(self.custom_processes) > MAX_CUSTOM_PROCESSES:
+            raise ValueError("invalid_custom_processes")
+        custom = {}
+        for name, active in self.custom_processes.items():
+            normalized = normalize_custom_process_name(name)
+            if type(active) is not bool or normalized in custom:
+                raise ValueError("invalid_custom_processes")
+            custom[normalized] = active
+        object.__setattr__(self, "custom_processes", MappingProxyType(custom))
 
     @property
     def active(self):
-        return bool(self.enabled or self.continuous_seewo5)
+        return bool(self.enabled or self.continuous_seewo5 or any(self.custom_processes.values()))
+
+    @property
+    def enabled_target_ids(self):
+        result = set(self.enabled)
+        if self.continuous_seewo5:
+            result.add("seewo_whiteboard5")
+        result.update(custom_target(name).id for name, active in self.custom_processes.items() if active)
+        return frozenset(result)
 
     def mode_for(self, target_id):
         return self.post_actions.get(target_id, "whiteboard")
 
     def to_value(self):
         return {"enabled": {t.id: t.id in self.enabled for t in TARGETS},
-                "continuous_seewo5": self.continuous_seewo5, "post_actions": dict(self.post_actions)}
+                "continuous_seewo5": self.continuous_seewo5, "post_actions": dict(self.post_actions),
+                "custom_processes": dict(self.custom_processes)}
 
     @classmethod
     def from_value(cls, value=None):
@@ -314,7 +386,8 @@ class GuardSettings:
         if not isinstance(enabled, Mapping) or any(key not in TARGET_BY_ID or type(v) is not bool for key, v in enabled.items()):
             raise ValueError("explicit_boolean_required")
         return cls(frozenset(key for key, v in enabled.items() if v),
-                   value.get("continuous_seewo5", False), value.get("post_actions", {}))
+                   value.get("continuous_seewo5", False), value.get("post_actions", {}),
+                   value.get("custom_processes", {}))
 
 
 class NativeProcessError(Exception):
@@ -542,9 +615,7 @@ class GuardEngine:
             settings, generation, identities = self.settings, self.generation, self.trusted_identities
             if not self.accepts(generation):
                 return ()
-        active_ids = set(settings.enabled)
-        if settings.continuous_seewo5:
-            active_ids.add("seewo_whiteboard5")
+        active_ids = settings.enabled_target_ids
         if not self.match_process_names and not any(rule.target_id in active_ids for rule in identities):
             return ()
         principal = self.adapter.current_principal()
@@ -930,12 +1001,12 @@ class _CtypesWin32:
         self._check(self._image(handle.value, 0, buffer, ctypes.byref(size)))
         path = buffer.value
         _path(path)
-        if ntpath.basename(path).casefold() not in {exe for target in TARGETS for exe in target.executables + target.helper_executables}:
-            raise NativeProcessError(87)
         return path
 
     def _bind_image(self, handle):
         path = self._query_image_path(handle)
+        if ntpath.basename(path).casefold() not in {exe for target in TARGETS for exe in target.executables + target.helper_executables}:
+            raise NativeProcessError(87)
         if handle.image_file is not None:
             if _path(path) != _path(handle.image_path):
                 raise NativeProcessError(13)

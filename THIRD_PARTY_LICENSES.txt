@@ -37,6 +37,28 @@ MyScreenDraw 的图形界面构建在 **PyQt6** 之上。PyQt6 由 Riverbank Com
 
 ## 2. 运行时依赖（随发行版分发）
 
+### 液态玻璃改编源码 / Adapted liquid-glass source（6.5.0，2026-11-29）
+
+来源 / Upstream: LYN-luyuan-code / ClassIsland-LiquidGlass
+https://github.com/LYN-luyuan-code/ClassIsland-LiquidGlass
+固定提交 / Commit: ad386702ee945463d1da08feb9209c21bf133473
+上游许可 / Upstream license: GPL-3.0（仓库 LICENSE / upstream LICENSE）
+
+`liquid_glass.py` 中的圆角距离、法线与 Snell 形折射剖面改编自
+`plugin/LiquidGlass.Plugin/Optics/LensMap.cs`。该文件标为 GPL-3.0-only，
+保留上游 GPL v3 条款，不扩大为后续许可证版本。
+`Optics/OpticalRenderer.cs` 用于理解背景柔化、内容隔离与边缘光照，
+没有复制其 C# 像素循环、捕获器或捆绑插件二进制。
+本项目于 2026-11-29 将采样改为 Qt 网格映射，并新增独立输入动画与缓存。
+完整 GPL v3 许可文本随应用根目录 `LICENSE` 提供。
+
+The rounded distance/normal and Snell-shaped profile in `liquid_glass.py`
+are adapted from the pinned upstream `Optics/LensMap.cs`. This adapted file
+retains GPL-3.0-only terms. `OpticalRenderer.cs` informed the design; its C#
+pixel loops, capture backend and plugin binaries are not included. Changes
+made on 2026-11-29 use a Qt sampling mesh, separate input motion and caching.
+The complete GPL v3 text is included in the root `LICENSE`.
+
 ### 2.1 PyQt6
 
 | 项目 | 内容 |

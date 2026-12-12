@@ -105,6 +105,9 @@ class ReleaseService:
 
 @pytest.fixture
 def publication(monkeypatch, tmp_path):
+    # Exercise stable release state transitions even during beta development.
+    # The artifact gate still rejects prerelease version strings separately.
+    monkeypatch.setattr(publisher, 'VERSION', publisher.VERSION.split('-', 1)[0])
     tag = 'v' + publisher.VERSION
     commit = 'c' * 40
     archive = tmp_path / publisher.artifact.artifact_name(publisher.VERSION)

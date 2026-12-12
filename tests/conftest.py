@@ -70,9 +70,9 @@ def isolated_offscreen_runtime(tmp_path_factory):
     with pytest.MonkeyPatch.context() as patch:
         for name, path in paths.items():
             patch.setattr(main, name, str(path))
-        from PyQt6.QtWidgets import QApplication
-        # Test classes retain widget/app references; own one app for the session.
-        app = QApplication.instance() or QApplication([])
+        from system_input import SystemInputApplication
+        # Use the production notifier for Qt software-input events too.
+        app = SystemInputApplication.instance() or SystemInputApplication([])
         try:
             yield
         finally:

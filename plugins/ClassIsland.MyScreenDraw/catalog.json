@@ -1,0 +1,3995 @@
+{
+  "protocol": 1,
+  "actions": [
+    {
+      "id": "app.visible",
+      "label": "主界面 · 显示或隐藏",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "app.visible",
+      "note": ""
+    },
+    {
+      "id": "app.collapsed",
+      "label": "主界面 · 折叠或展开",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "app.collapsed",
+      "note": ""
+    },
+    {
+      "id": "canvas.drawing",
+      "label": "画布 · 书写或鼠标模式",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "canvas.drawing",
+      "note": ""
+    },
+    {
+      "id": "canvas.whiteboard",
+      "label": "画布 · 进入或退出白板",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "canvas.whiteboard",
+      "note": ""
+    },
+    {
+      "id": "canvas.infinite",
+      "label": "白板 · 无限画布",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "canvas.infinite",
+      "note": ""
+    },
+    {
+      "id": "canvas.background",
+      "label": "白板 · 背景模板",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "none",
+              "label": "无背景"
+            },
+            {
+              "value": "horizontal",
+              "label": "横线"
+            },
+            {
+              "value": "vertical",
+              "label": "竖线"
+            },
+            {
+              "value": "four_line",
+              "label": "四线三格"
+            },
+            {
+              "value": "pinyin",
+              "label": "拼音格"
+            },
+            {
+              "value": "basketball",
+              "label": "篮球场"
+            },
+            {
+              "value": "football",
+              "label": "足球场"
+            },
+            {
+              "value": "staff",
+              "label": "五线谱"
+            }
+          ],
+          "default": "none"
+        }
+      ],
+      "state": "canvas.background",
+      "note": ""
+    },
+    {
+      "id": "canvas.board_style",
+      "label": "白板 · 黑板或白板",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "WHITE",
+              "label": "白板"
+            },
+            {
+              "value": "BLACK",
+              "label": "黑板"
+            }
+          ],
+          "default": "WHITE"
+        }
+      ],
+      "state": "canvas.board_style",
+      "note": ""
+    },
+    {
+      "id": "tool.select",
+      "label": "工具 · 切换工具",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "PEN",
+              "label": "画笔"
+            },
+            {
+              "value": "MARKER",
+              "label": "荧光笔"
+            },
+            {
+              "value": "ERASER",
+              "label": "橡皮"
+            },
+            {
+              "value": "SELECT",
+              "label": "选择"
+            },
+            {
+              "value": "TEXT",
+              "label": "文字"
+            },
+            {
+              "value": "SHAPE",
+              "label": "图形"
+            },
+            {
+              "value": "LASER",
+              "label": "激光笔"
+            }
+          ],
+          "default": "PEN"
+        }
+      ],
+      "state": "tool.current",
+      "note": ""
+    },
+    {
+      "id": "pen.style",
+      "label": "画笔 · 笔形",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "pen",
+              "label": "圆珠笔"
+            },
+            {
+              "value": "fountain",
+              "label": "钢笔"
+            },
+            {
+              "value": "brush",
+              "label": "毛笔"
+            },
+            {
+              "value": "calligraphy",
+              "label": "书法笔"
+            },
+            {
+              "value": "pencil",
+              "label": "铅笔"
+            },
+            {
+              "value": "crayon",
+              "label": "蜡笔"
+            },
+            {
+              "value": "chalk",
+              "label": "粉笔"
+            },
+            {
+              "value": "neon",
+              "label": "霓虹笔"
+            },
+            {
+              "value": "dashed",
+              "label": "虚线笔"
+            },
+            {
+              "value": "rainbow",
+              "label": "彩虹笔"
+            },
+            {
+              "value": "arrow",
+              "label": "箭头笔"
+            }
+          ],
+          "default": "pen"
+        }
+      ],
+      "state": "pen.style",
+      "note": ""
+    },
+    {
+      "id": "pen.color",
+      "label": "画笔 · 颜色",
+      "fields": [
+        {
+          "name": "value",
+          "label": "颜色",
+          "type": "color",
+          "default": "#e53935"
+        }
+      ],
+      "state": "pen.color",
+      "note": ""
+    },
+    {
+      "id": "pen.width",
+      "label": "画笔 · 粗细",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40,
+          "default": 4
+        }
+      ],
+      "state": "pen.width",
+      "note": ""
+    },
+    {
+      "id": "pen.speed_width",
+      "label": "画笔 · 随速度改变粗细",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "pen.speed_width",
+      "note": ""
+    },
+    {
+      "id": "pen.calligraphy_angle",
+      "label": "画笔 · 书法笔角度",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180,
+          "default": 45
+        }
+      ],
+      "state": "pen.calligraphy_angle",
+      "note": ""
+    },
+    {
+      "id": "marker.color",
+      "label": "荧光笔 · 颜色",
+      "fields": [
+        {
+          "name": "value",
+          "label": "颜色",
+          "type": "color",
+          "default": "#e53935"
+        }
+      ],
+      "state": "marker.color",
+      "note": ""
+    },
+    {
+      "id": "marker.width",
+      "label": "荧光笔 · 粗细",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 80,
+          "default": 20
+        }
+      ],
+      "state": "marker.width",
+      "note": ""
+    },
+    {
+      "id": "marker.opacity",
+      "label": "荧光笔 · 不透明度",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 90,
+          "default": 40
+        }
+      ],
+      "state": "marker.opacity",
+      "note": ""
+    },
+    {
+      "id": "laser.color",
+      "label": "激光笔 · 颜色",
+      "fields": [
+        {
+          "name": "value",
+          "label": "颜色",
+          "type": "color",
+          "default": "#e53935"
+        }
+      ],
+      "state": "laser.color",
+      "note": ""
+    },
+    {
+      "id": "laser.width",
+      "label": "激光笔 · 粗细",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 6,
+          "maximum": 40,
+          "default": 10
+        }
+      ],
+      "state": "laser.width",
+      "note": ""
+    },
+    {
+      "id": "eraser.type",
+      "label": "橡皮 · 擦除方式",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "CIRCLE",
+              "label": "按区域擦除"
+            },
+            {
+              "value": "STROKE",
+              "label": "整笔擦除"
+            }
+          ],
+          "default": "CIRCLE"
+        }
+      ],
+      "state": "eraser.type",
+      "note": ""
+    },
+    {
+      "id": "eraser.size",
+      "label": "橡皮 · 大小",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 40
+        }
+      ],
+      "state": "eraser.size",
+      "note": ""
+    },
+    {
+      "id": "palm.enabled",
+      "label": "手掌擦 · 开关",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "palm.enabled",
+      "note": ""
+    },
+    {
+      "id": "palm.area",
+      "label": "手掌擦 · 感应面积",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "small",
+              "label": "小"
+            },
+            {
+              "value": "medium",
+              "label": "中"
+            },
+            {
+              "value": "large",
+              "label": "大"
+            }
+          ],
+          "default": "small"
+        }
+      ],
+      "state": "palm.area",
+      "note": ""
+    },
+    {
+      "id": "palm.sensitivity",
+      "label": "手掌擦 · 灵敏度",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "low",
+              "label": "低"
+            },
+            {
+              "value": "medium",
+              "label": "中"
+            },
+            {
+              "value": "high",
+              "label": "高"
+            }
+          ],
+          "default": "low"
+        }
+      ],
+      "state": "palm.sensitivity",
+      "note": ""
+    },
+    {
+      "id": "input.multitouch",
+      "label": "书写 · 多指书写",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "input.multitouch",
+      "note": ""
+    },
+    {
+      "id": "input.smart_shapes",
+      "label": "书写 · 智能图形",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "input.smart_shapes",
+      "note": ""
+    },
+    {
+      "id": "history.undo",
+      "label": "笔迹 · 撤销",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "history.redo",
+      "label": "笔迹 · 重做",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "page.new",
+      "label": "白板 · 新建页面",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "page.copy",
+      "label": "白板 · 复制当前页",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "page.previous",
+      "label": "白板 · 上一页",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "page.next",
+      "label": "白板 · 下一页",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "page.go",
+      "label": "白板 · 跳到指定页",
+      "fields": [
+        {
+          "name": "value",
+          "label": "页码",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "default": 1
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "ppt.next",
+      "label": "PPT · 下一步或下一页",
+      "fields": [],
+      "state": null,
+      "note": "发送到当前已连接的放映，执行结果以状态变化为准。"
+    },
+    {
+      "id": "ppt.previous",
+      "label": "PPT · 上一步或上一页",
+      "fields": [],
+      "state": null,
+      "note": "发送到当前已连接的放映，执行结果以状态变化为准。"
+    },
+    {
+      "id": "timer.running",
+      "label": "计时器 · 开始或暂停",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "timer.running",
+      "note": ""
+    },
+    {
+      "id": "timer.mode",
+      "label": "计时器 · 计时方式",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "UP",
+              "label": "正计时"
+            },
+            {
+              "value": "DOWN",
+              "label": "倒计时"
+            }
+          ],
+          "default": "UP"
+        }
+      ],
+      "state": "timer.mode",
+      "note": ""
+    },
+    {
+      "id": "timer.target",
+      "label": "计时器 · 设置倒计时",
+      "fields": [
+        {
+          "name": "value",
+          "label": "秒数",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5999,
+          "default": 300
+        }
+      ],
+      "state": "timer.target",
+      "note": ""
+    },
+    {
+      "id": "timer.reset",
+      "label": "计时器 · 复位",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "timer.volume",
+      "label": "计时器 · 提示音音量",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 60
+        }
+      ],
+      "state": "timer.volume",
+      "note": ""
+    },
+    {
+      "id": "ui.theme",
+      "label": "外观 · 明暗主题",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "light",
+              "label": "浅色"
+            },
+            {
+              "value": "dark",
+              "label": "深色"
+            }
+          ],
+          "default": "light"
+        }
+      ],
+      "state": "ui.theme",
+      "note": ""
+    },
+    {
+      "id": "ui.color_scheme",
+      "label": "外观 · 配色",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "classic",
+              "label": "经典"
+            },
+            {
+              "value": "graphite_teal",
+              "label": "石墨青"
+            },
+            {
+              "value": "slate_blue",
+              "label": "岩蓝"
+            },
+            {
+              "value": "warm_indigo",
+              "label": "暖靛"
+            }
+          ],
+          "default": "classic"
+        }
+      ],
+      "state": "ui.color_scheme",
+      "note": ""
+    },
+    {
+      "id": "ui.orientation",
+      "label": "外观 · 主面板方向",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "portrait",
+              "label": "竖向"
+            },
+            {
+              "value": "landscape",
+              "label": "横向"
+            }
+          ],
+          "default": "portrait"
+        }
+      ],
+      "state": "ui.orientation",
+      "note": ""
+    },
+    {
+      "id": "ui.opacity",
+      "label": "外观 · 主面板不透明度",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 100,
+          "default": 90
+        }
+      ],
+      "state": "ui.opacity",
+      "note": ""
+    },
+    {
+      "id": "ui.radius",
+      "label": "外观 · 圆角",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 24,
+          "default": 12
+        }
+      ],
+      "state": "ui.radius",
+      "note": ""
+    },
+    {
+      "id": "ui.scale",
+      "label": "外观 · 界面缩放",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": 100,
+              "label": "100%"
+            },
+            {
+              "value": 125,
+              "label": "125%"
+            },
+            {
+              "value": 150,
+              "label": "150%"
+            },
+            {
+              "value": 175,
+              "label": "175%"
+            },
+            {
+              "value": 200,
+              "label": "200%"
+            }
+          ],
+          "default": 100
+        }
+      ],
+      "state": "ui.scale",
+      "note": ""
+    },
+    {
+      "id": "ui.animations",
+      "label": "外观 · 子菜单动画",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "ui.animations",
+      "note": ""
+    },
+    {
+      "id": "ui.material",
+      "label": "外观 · 背景材质",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "frost",
+              "label": "毛玻璃"
+            },
+            {
+              "value": "mica",
+              "label": "云母"
+            },
+            {
+              "value": "liquid",
+              "label": "液态玻璃"
+            }
+          ],
+          "default": "frost"
+        }
+      ],
+      "state": "ui.material",
+      "note": ""
+    },
+    {
+      "id": "classroom.apply",
+      "label": "课堂 · 应用配置档案",
+      "fields": [
+        {
+          "name": "value",
+          "label": "档案序号",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 1
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "classroom.undo",
+      "label": "课堂 · 恢复应用档案前的设置",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "document.autosave",
+      "label": "文档 · 自动保存间隔",
+      "fields": [
+        {
+          "name": "value",
+          "label": "秒数",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 86400,
+          "default": 60
+        }
+      ],
+      "state": "document.autosave",
+      "note": ""
+    },
+    {
+      "id": "document.preserve_images",
+      "label": "文档 · 擦除时保留原图",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "document.preserve_images",
+      "note": ""
+    },
+    {
+      "id": "document.auto_pen",
+      "label": "白板 · 翻页后自动回到画笔",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "document.auto_pen",
+      "note": ""
+    },
+    {
+      "id": "document.copy_placement",
+      "label": "白板 · 复制页面插入位置",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "after",
+              "label": "当前页之后"
+            },
+            {
+              "value": "before",
+              "label": "当前页之前"
+            },
+            {
+              "value": "first",
+              "label": "第一页"
+            },
+            {
+              "value": "last",
+              "label": "最后一页"
+            }
+          ],
+          "default": "after"
+        }
+      ],
+      "state": "document.copy_placement",
+      "note": ""
+    },
+    {
+      "id": "ocr.enabled",
+      "label": "手写识别 · 开关",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "ocr.enabled",
+      "note": "开启前须先安装并验证识别组件。"
+    },
+    {
+      "id": "ocr.automatic",
+      "label": "手写识别 · 停笔后自动识别",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "ocr.automatic",
+      "note": ""
+    },
+    {
+      "id": "ocr.output",
+      "label": "手写识别 · 笔迹处理",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "add",
+              "label": "保留笔迹并添加文字"
+            },
+            {
+              "value": "replace",
+              "label": "替换识别到的笔迹"
+            }
+          ],
+          "default": "add"
+        }
+      ],
+      "state": "ocr.output",
+      "note": ""
+    },
+    {
+      "id": "ocr.delay",
+      "label": "手写识别 · 停笔等待",
+      "fields": [
+        {
+          "name": "value",
+          "label": "毫秒",
+          "type": "integer",
+          "minimum": 500,
+          "maximum": 5000,
+          "default": 1200
+        }
+      ],
+      "state": "ocr.delay",
+      "note": ""
+    },
+    {
+      "id": "dual.enabled",
+      "label": "双人白板 · 开启或关闭",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "dual.enabled",
+      "note": ""
+    },
+    {
+      "id": "dual.tool",
+      "label": "双人白板 · 一侧工具",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "pen",
+              "label": "画笔"
+            },
+            {
+              "value": "marker",
+              "label": "荧光笔"
+            },
+            {
+              "value": "eraser",
+              "label": "橡皮"
+            },
+            {
+              "value": "select",
+              "label": "选择"
+            },
+            {
+              "value": "text",
+              "label": "文字"
+            },
+            {
+              "value": "shape",
+              "label": "图形"
+            },
+            {
+              "value": "laser",
+              "label": "激光笔"
+            }
+          ],
+          "default": "pen"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.color",
+      "label": "双人白板 · 一侧笔色",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "颜色",
+          "type": "color",
+          "default": "#e53935"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.width",
+      "label": "双人白板 · 一侧笔宽",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 40,
+          "default": 4
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.undo",
+      "label": "双人白板 · 一侧撤销",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.redo",
+      "label": "双人白板 · 一侧重做",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.open",
+      "label": "立体几何 · 打开",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.solid",
+      "label": "立体几何 · 切换几何体",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "prism",
+              "label": "棱柱（四边可作长方体）"
+            },
+            {
+              "value": "pyramid",
+              "label": "棱锥"
+            },
+            {
+              "value": "cylinder",
+              "label": "圆柱"
+            },
+            {
+              "value": "cone",
+              "label": "圆锥"
+            }
+          ],
+          "default": "prism"
+        },
+        {
+          "name": "sides",
+          "label": "棱柱或棱锥边数",
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 12,
+          "default": 4
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.highlight",
+      "label": "立体几何 · 高亮部分",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "none",
+              "label": "无"
+            },
+            {
+              "value": "edges",
+              "label": "棱"
+            },
+            {
+              "value": "vertices",
+              "label": "顶点"
+            },
+            {
+              "value": "faces",
+              "label": "面"
+            }
+          ],
+          "default": "none"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.section",
+      "label": "立体几何 · 目标截面形状",
+      "fields": [
+        {
+          "name": "value",
+          "label": "目标形状",
+          "type": "enum",
+          "options": [
+            {
+              "value": "none",
+              "label": "不切割"
+            },
+            {
+              "value": "triangle",
+              "label": "三角形（不限类型）"
+            },
+            {
+              "value": "triangle_equilateral",
+              "label": "等边三角形"
+            },
+            {
+              "value": "triangle_isosceles",
+              "label": "等腰三角形"
+            },
+            {
+              "value": "triangle_right",
+              "label": "直角三角形"
+            },
+            {
+              "value": "triangle_isosceles_right",
+              "label": "等腰直角三角形"
+            },
+            {
+              "value": "triangle_acute",
+              "label": "锐角三角形"
+            },
+            {
+              "value": "triangle_obtuse",
+              "label": "钝角三角形"
+            },
+            {
+              "value": "square",
+              "label": "正方形"
+            },
+            {
+              "value": "rectangle",
+              "label": "长方形"
+            },
+            {
+              "value": "trapezoid",
+              "label": "梯形"
+            },
+            {
+              "value": "parallelogram",
+              "label": "平行四边形"
+            },
+            {
+              "value": "rhombus",
+              "label": "菱形"
+            },
+            {
+              "value": "polygon_4",
+              "label": "4边形"
+            },
+            {
+              "value": "polygon_5",
+              "label": "5边形"
+            },
+            {
+              "value": "polygon_6",
+              "label": "6边形"
+            },
+            {
+              "value": "polygon_7",
+              "label": "7边形"
+            },
+            {
+              "value": "polygon_8",
+              "label": "8边形"
+            },
+            {
+              "value": "polygon_9",
+              "label": "9边形"
+            },
+            {
+              "value": "polygon_10",
+              "label": "10边形"
+            },
+            {
+              "value": "polygon_11",
+              "label": "11边形"
+            },
+            {
+              "value": "polygon_12",
+              "label": "12边形"
+            },
+            {
+              "value": "polygon_13",
+              "label": "13边形"
+            },
+            {
+              "value": "polygon_14",
+              "label": "14边形"
+            },
+            {
+              "value": "circle",
+              "label": "圆"
+            },
+            {
+              "value": "ellipse",
+              "label": "完整椭圆"
+            },
+            {
+              "value": "curved_region",
+              "label": "曲边图形"
+            }
+          ],
+          "default": "none"
+        }
+      ],
+      "state": null,
+      "note": "按当前几何体和尺寸验证切面；不可切出的形状会返回不可用。"
+    },
+    {
+      "id": "geometry.reset",
+      "label": "立体几何 · 重置视角",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.visible",
+      "label": "立体几何 · 显示或隐藏",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.tab",
+      "label": "立体几何 · 几何体或小方块",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "solid",
+              "label": "几何体"
+            },
+            {
+              "value": "cubes",
+              "label": "小方块"
+            }
+          ],
+          "default": "solid"
+        }
+      ],
+      "state": "geometry.tab",
+      "note": ""
+    },
+    {
+      "id": "geometry.dimensions",
+      "label": "立体几何 · 尺寸",
+      "fields": [
+        {
+          "name": "width",
+          "label": "宽度 / 直径",
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 5,
+          "default": 2,
+          "step": 0.1,
+          "decimals": 2
+        },
+        {
+          "name": "depth",
+          "label": "深度（圆柱、圆锥不使用）",
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 5,
+          "default": 2,
+          "step": 0.1,
+          "decimals": 2
+        },
+        {
+          "name": "height",
+          "label": "高度",
+          "type": "number",
+          "minimum": 0.3,
+          "maximum": 5,
+          "default": 2,
+          "step": 0.1,
+          "decimals": 2
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.section_position",
+      "label": "立体几何 · 保持形状移动截面",
+      "fields": [
+        {
+          "name": "value",
+          "label": "可移动范围内的位置（%）",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100,
+          "default": 50,
+          "step": 0.1,
+          "decimals": 1
+        }
+      ],
+      "state": "geometry.section_position",
+      "note": "先选择目标截面形状。不能移动的切面会明确提示未执行。"
+    },
+    {
+      "id": "geometry.view",
+      "label": "立体几何 · 正视、右视或俯视",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "front",
+              "label": "正视"
+            },
+            {
+              "value": "side",
+              "label": "右视"
+            },
+            {
+              "value": "top",
+              "label": "俯视"
+            }
+          ],
+          "default": "front"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.zoom",
+      "label": "立体几何 · 缩放",
+      "fields": [
+        {
+          "name": "value",
+          "label": "缩放（%）",
+          "type": "integer",
+          "minimum": 25,
+          "maximum": 400,
+          "default": 100
+        }
+      ],
+      "state": "geometry.zoom",
+      "note": ""
+    },
+    {
+      "id": "geometry.rotation",
+      "label": "立体几何 · 旋转角度",
+      "fields": [
+        {
+          "name": "yaw",
+          "label": "水平角度",
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360,
+          "default": -32,
+          "step": 0.1,
+          "decimals": 2
+        },
+        {
+          "name": "elevation",
+          "label": "俯仰角度",
+          "type": "number",
+          "minimum": -85,
+          "maximum": 85,
+          "default": 24,
+          "step": 0.1,
+          "decimals": 2
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.pan",
+      "label": "立体几何 · 平移",
+      "fields": [
+        {
+          "name": "x",
+          "label": "水平位置",
+          "type": "number",
+          "minimum": -8,
+          "maximum": 8,
+          "default": 0,
+          "step": 0.1,
+          "decimals": 2
+        },
+        {
+          "name": "y",
+          "label": "垂直位置",
+          "type": "number",
+          "minimum": -8,
+          "maximum": 8,
+          "default": 0,
+          "step": 0.1,
+          "decimals": 2
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "geometry.drag_mode",
+      "label": "立体几何 · 拖动方式",
+      "fields": [
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "rotate",
+              "label": "旋转"
+            },
+            {
+              "value": "move",
+              "label": "移动"
+            }
+          ],
+          "default": "rotate"
+        }
+      ],
+      "state": "geometry.drag_mode",
+      "note": ""
+    },
+    {
+      "id": "cubes.generate",
+      "label": "小方块 · 按数量重新摆放",
+      "fields": [
+        {
+          "name": "value",
+          "label": "数量",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 216,
+          "default": 10
+        }
+      ],
+      "state": null,
+      "note": "替换当前摆放，可用“小方块 · 撤销摆放”恢复。"
+    },
+    {
+      "id": "cubes.cell",
+      "label": "小方块 · 放置或移除一个方块",
+      "fields": [
+        {
+          "name": "x",
+          "label": "第几列",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 1
+        },
+        {
+          "name": "y",
+          "label": "第几排",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 1
+        },
+        {
+          "name": "z",
+          "label": "第几层",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 1
+        },
+        {
+          "name": "occupied",
+          "label": "放置（取消勾选为移除）",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": "方块必须有下层支撑，上方有方块时不能移除。同一位置重复放置不会移除。"
+    },
+    {
+      "id": "cubes.layer",
+      "label": "小方块 · 编辑层",
+      "fields": [
+        {
+          "name": "value",
+          "label": "层数",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "default": 1
+        }
+      ],
+      "state": "cubes.layer",
+      "note": ""
+    },
+    {
+      "id": "cubes.show_views",
+      "label": "小方块 · 显示三视图",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "cubes.show_views",
+      "note": ""
+    },
+    {
+      "id": "cubes.show_count",
+      "label": "小方块 · 揭示数量",
+      "fields": [
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": "cubes.show_count",
+      "note": ""
+    },
+    {
+      "id": "cubes.undo",
+      "label": "小方块 · 撤销摆放",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "cubes.redo",
+      "label": "小方块 · 重做摆放",
+      "fields": [],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.canvas.infinite",
+      "label": "双人白板 · 一侧白板 · 无限画布",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.canvas.background",
+      "label": "双人白板 · 一侧白板 · 背景模板",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "none",
+              "label": "无背景"
+            },
+            {
+              "value": "horizontal",
+              "label": "横线"
+            },
+            {
+              "value": "vertical",
+              "label": "竖线"
+            },
+            {
+              "value": "four_line",
+              "label": "四线三格"
+            },
+            {
+              "value": "pinyin",
+              "label": "拼音格"
+            },
+            {
+              "value": "basketball",
+              "label": "篮球场"
+            },
+            {
+              "value": "football",
+              "label": "足球场"
+            },
+            {
+              "value": "staff",
+              "label": "五线谱"
+            }
+          ],
+          "default": "none"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.canvas.board_style",
+      "label": "双人白板 · 一侧白板 · 黑板或白板",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "WHITE",
+              "label": "白板"
+            },
+            {
+              "value": "BLACK",
+              "label": "黑板"
+            }
+          ],
+          "default": "WHITE"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.pen.style",
+      "label": "双人白板 · 一侧画笔 · 笔形",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "pen",
+              "label": "圆珠笔"
+            },
+            {
+              "value": "fountain",
+              "label": "钢笔"
+            },
+            {
+              "value": "brush",
+              "label": "毛笔"
+            },
+            {
+              "value": "calligraphy",
+              "label": "书法笔"
+            },
+            {
+              "value": "pencil",
+              "label": "铅笔"
+            },
+            {
+              "value": "crayon",
+              "label": "蜡笔"
+            },
+            {
+              "value": "chalk",
+              "label": "粉笔"
+            },
+            {
+              "value": "neon",
+              "label": "霓虹笔"
+            },
+            {
+              "value": "dashed",
+              "label": "虚线笔"
+            },
+            {
+              "value": "rainbow",
+              "label": "彩虹笔"
+            },
+            {
+              "value": "arrow",
+              "label": "箭头笔"
+            }
+          ],
+          "default": "pen"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.pen.speed_width",
+      "label": "双人白板 · 一侧画笔 · 随速度改变粗细",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.pen.calligraphy_angle",
+      "label": "双人白板 · 一侧画笔 · 书法笔角度",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180,
+          "default": 45
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.marker.color",
+      "label": "双人白板 · 一侧荧光笔 · 颜色",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "颜色",
+          "type": "color",
+          "default": "#e53935"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.marker.width",
+      "label": "双人白板 · 一侧荧光笔 · 粗细",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 80,
+          "default": 20
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.marker.opacity",
+      "label": "双人白板 · 一侧荧光笔 · 不透明度",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 90,
+          "default": 40
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.laser.color",
+      "label": "双人白板 · 一侧激光笔 · 颜色",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "颜色",
+          "type": "color",
+          "default": "#e53935"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.laser.width",
+      "label": "双人白板 · 一侧激光笔 · 粗细",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 6,
+          "maximum": 40,
+          "default": 10
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.eraser.type",
+      "label": "双人白板 · 一侧橡皮 · 擦除方式",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "CIRCLE",
+              "label": "按区域擦除"
+            },
+            {
+              "value": "STROKE",
+              "label": "整笔擦除"
+            }
+          ],
+          "default": "CIRCLE"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.eraser.size",
+      "label": "双人白板 · 一侧橡皮 · 大小",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "数值",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 40
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.input.multitouch",
+      "label": "双人白板 · 一侧书写 · 多指书写",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.input.smart_shapes",
+      "label": "双人白板 · 一侧书写 · 智能图形",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.page.new",
+      "label": "双人白板 · 一侧白板 · 新建页面",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.page.copy",
+      "label": "双人白板 · 一侧白板 · 复制当前页",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.page.previous",
+      "label": "双人白板 · 一侧白板 · 上一页",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.page.next",
+      "label": "双人白板 · 一侧白板 · 下一页",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.page.go",
+      "label": "双人白板 · 一侧白板 · 跳到指定页",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "页码",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10000,
+          "default": 1
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.document.auto_pen",
+      "label": "双人白板 · 一侧白板 · 翻页后自动回到画笔",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "是否开启",
+          "type": "boolean",
+          "default": true
+        }
+      ],
+      "state": null,
+      "note": ""
+    },
+    {
+      "id": "dual.document.copy_placement",
+      "label": "双人白板 · 一侧白板 · 复制页面插入位置",
+      "fields": [
+        {
+          "name": "side",
+          "label": "哪一侧",
+          "type": "enum",
+          "options": [
+            {
+              "value": "left",
+              "label": "左侧"
+            },
+            {
+              "value": "right",
+              "label": "右侧"
+            }
+          ],
+          "default": "left"
+        },
+        {
+          "name": "value",
+          "label": "选择",
+          "type": "enum",
+          "options": [
+            {
+              "value": "after",
+              "label": "当前页之后"
+            },
+            {
+              "value": "before",
+              "label": "当前页之前"
+            },
+            {
+              "value": "first",
+              "label": "第一页"
+            },
+            {
+              "value": "last",
+              "label": "最后一页"
+            }
+          ],
+          "default": "after"
+        }
+      ],
+      "state": null,
+      "note": ""
+    }
+  ],
+  "states": [
+    {
+      "label": "主界面 · 显示或隐藏",
+      "type": "boolean",
+      "default": true,
+      "id": "app.visible"
+    },
+    {
+      "label": "主界面 · 折叠或展开",
+      "type": "boolean",
+      "default": true,
+      "id": "app.collapsed"
+    },
+    {
+      "label": "画布 · 书写或鼠标模式",
+      "type": "boolean",
+      "default": true,
+      "id": "canvas.drawing"
+    },
+    {
+      "label": "画布 · 进入或退出白板",
+      "type": "boolean",
+      "default": true,
+      "id": "canvas.whiteboard"
+    },
+    {
+      "label": "白板 · 无限画布",
+      "type": "boolean",
+      "default": true,
+      "id": "canvas.infinite"
+    },
+    {
+      "label": "白板 · 背景模板",
+      "type": "enum",
+      "options": [
+        {
+          "value": "none",
+          "label": "无背景"
+        },
+        {
+          "value": "horizontal",
+          "label": "横线"
+        },
+        {
+          "value": "vertical",
+          "label": "竖线"
+        },
+        {
+          "value": "four_line",
+          "label": "四线三格"
+        },
+        {
+          "value": "pinyin",
+          "label": "拼音格"
+        },
+        {
+          "value": "basketball",
+          "label": "篮球场"
+        },
+        {
+          "value": "football",
+          "label": "足球场"
+        },
+        {
+          "value": "staff",
+          "label": "五线谱"
+        }
+      ],
+      "default": "none",
+      "id": "canvas.background"
+    },
+    {
+      "label": "白板 · 黑板或白板",
+      "type": "enum",
+      "options": [
+        {
+          "value": "WHITE",
+          "label": "白板"
+        },
+        {
+          "value": "BLACK",
+          "label": "黑板"
+        }
+      ],
+      "default": "WHITE",
+      "id": "canvas.board_style"
+    },
+    {
+      "label": "工具 · 切换工具",
+      "type": "enum",
+      "options": [
+        {
+          "value": "PEN",
+          "label": "画笔"
+        },
+        {
+          "value": "MARKER",
+          "label": "荧光笔"
+        },
+        {
+          "value": "ERASER",
+          "label": "橡皮"
+        },
+        {
+          "value": "SELECT",
+          "label": "选择"
+        },
+        {
+          "value": "TEXT",
+          "label": "文字"
+        },
+        {
+          "value": "SHAPE",
+          "label": "图形"
+        },
+        {
+          "value": "LASER",
+          "label": "激光笔"
+        }
+      ],
+      "default": "PEN",
+      "id": "tool.current"
+    },
+    {
+      "label": "画笔 · 笔形",
+      "type": "enum",
+      "options": [
+        {
+          "value": "pen",
+          "label": "圆珠笔"
+        },
+        {
+          "value": "fountain",
+          "label": "钢笔"
+        },
+        {
+          "value": "brush",
+          "label": "毛笔"
+        },
+        {
+          "value": "calligraphy",
+          "label": "书法笔"
+        },
+        {
+          "value": "pencil",
+          "label": "铅笔"
+        },
+        {
+          "value": "crayon",
+          "label": "蜡笔"
+        },
+        {
+          "value": "chalk",
+          "label": "粉笔"
+        },
+        {
+          "value": "neon",
+          "label": "霓虹笔"
+        },
+        {
+          "value": "dashed",
+          "label": "虚线笔"
+        },
+        {
+          "value": "rainbow",
+          "label": "彩虹笔"
+        },
+        {
+          "value": "arrow",
+          "label": "箭头笔"
+        }
+      ],
+      "default": "pen",
+      "id": "pen.style"
+    },
+    {
+      "label": "画笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "pen.color"
+    },
+    {
+      "label": "画笔 · 粗细",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 40,
+      "default": 4,
+      "id": "pen.width"
+    },
+    {
+      "label": "画笔 · 随速度改变粗细",
+      "type": "boolean",
+      "default": true,
+      "id": "pen.speed_width"
+    },
+    {
+      "label": "画笔 · 书法笔角度",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 180,
+      "default": 45,
+      "id": "pen.calligraphy_angle"
+    },
+    {
+      "label": "荧光笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "marker.color"
+    },
+    {
+      "label": "荧光笔 · 粗细",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 80,
+      "default": 20,
+      "id": "marker.width"
+    },
+    {
+      "label": "荧光笔 · 不透明度",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 90,
+      "default": 40,
+      "id": "marker.opacity"
+    },
+    {
+      "label": "激光笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "laser.color"
+    },
+    {
+      "label": "激光笔 · 粗细",
+      "type": "integer",
+      "minimum": 6,
+      "maximum": 40,
+      "default": 10,
+      "id": "laser.width"
+    },
+    {
+      "label": "橡皮 · 擦除方式",
+      "type": "enum",
+      "options": [
+        {
+          "value": "CIRCLE",
+          "label": "按区域擦除"
+        },
+        {
+          "value": "STROKE",
+          "label": "整笔擦除"
+        }
+      ],
+      "default": "CIRCLE",
+      "id": "eraser.type"
+    },
+    {
+      "label": "橡皮 · 大小",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 40,
+      "id": "eraser.size"
+    },
+    {
+      "label": "手掌擦 · 开关",
+      "type": "boolean",
+      "default": true,
+      "id": "palm.enabled"
+    },
+    {
+      "label": "手掌擦 · 感应面积",
+      "type": "enum",
+      "options": [
+        {
+          "value": "small",
+          "label": "小"
+        },
+        {
+          "value": "medium",
+          "label": "中"
+        },
+        {
+          "value": "large",
+          "label": "大"
+        }
+      ],
+      "default": "small",
+      "id": "palm.area"
+    },
+    {
+      "label": "手掌擦 · 灵敏度",
+      "type": "enum",
+      "options": [
+        {
+          "value": "low",
+          "label": "低"
+        },
+        {
+          "value": "medium",
+          "label": "中"
+        },
+        {
+          "value": "high",
+          "label": "高"
+        }
+      ],
+      "default": "low",
+      "id": "palm.sensitivity"
+    },
+    {
+      "label": "书写 · 多指书写",
+      "type": "boolean",
+      "default": true,
+      "id": "input.multitouch"
+    },
+    {
+      "label": "书写 · 智能图形",
+      "type": "boolean",
+      "default": true,
+      "id": "input.smart_shapes"
+    },
+    {
+      "label": "计时器 · 开始或暂停",
+      "type": "boolean",
+      "default": true,
+      "id": "timer.running"
+    },
+    {
+      "label": "计时器 · 计时方式",
+      "type": "enum",
+      "options": [
+        {
+          "value": "UP",
+          "label": "正计时"
+        },
+        {
+          "value": "DOWN",
+          "label": "倒计时"
+        }
+      ],
+      "default": "UP",
+      "id": "timer.mode"
+    },
+    {
+      "label": "计时器 · 设置倒计时",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5999,
+      "default": 300,
+      "id": "timer.target"
+    },
+    {
+      "label": "计时器 · 提示音音量",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 60,
+      "id": "timer.volume"
+    },
+    {
+      "label": "外观 · 明暗主题",
+      "type": "enum",
+      "options": [
+        {
+          "value": "light",
+          "label": "浅色"
+        },
+        {
+          "value": "dark",
+          "label": "深色"
+        }
+      ],
+      "default": "light",
+      "id": "ui.theme"
+    },
+    {
+      "label": "外观 · 配色",
+      "type": "enum",
+      "options": [
+        {
+          "value": "classic",
+          "label": "经典"
+        },
+        {
+          "value": "graphite_teal",
+          "label": "石墨青"
+        },
+        {
+          "value": "slate_blue",
+          "label": "岩蓝"
+        },
+        {
+          "value": "warm_indigo",
+          "label": "暖靛"
+        }
+      ],
+      "default": "classic",
+      "id": "ui.color_scheme"
+    },
+    {
+      "label": "外观 · 主面板方向",
+      "type": "enum",
+      "options": [
+        {
+          "value": "portrait",
+          "label": "竖向"
+        },
+        {
+          "value": "landscape",
+          "label": "横向"
+        }
+      ],
+      "default": "portrait",
+      "id": "ui.orientation"
+    },
+    {
+      "label": "外观 · 主面板不透明度",
+      "type": "integer",
+      "minimum": 20,
+      "maximum": 100,
+      "default": 90,
+      "id": "ui.opacity"
+    },
+    {
+      "label": "外观 · 圆角",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 24,
+      "default": 12,
+      "id": "ui.radius"
+    },
+    {
+      "label": "外观 · 界面缩放",
+      "type": "enum",
+      "options": [
+        {
+          "value": 100,
+          "label": "100%"
+        },
+        {
+          "value": 125,
+          "label": "125%"
+        },
+        {
+          "value": 150,
+          "label": "150%"
+        },
+        {
+          "value": 175,
+          "label": "175%"
+        },
+        {
+          "value": 200,
+          "label": "200%"
+        }
+      ],
+      "default": 100,
+      "id": "ui.scale"
+    },
+    {
+      "label": "外观 · 子菜单动画",
+      "type": "boolean",
+      "default": true,
+      "id": "ui.animations"
+    },
+    {
+      "label": "外观 · 背景材质",
+      "type": "enum",
+      "options": [
+        {
+          "value": "frost",
+          "label": "毛玻璃"
+        },
+        {
+          "value": "mica",
+          "label": "云母"
+        },
+        {
+          "value": "liquid",
+          "label": "液态玻璃"
+        }
+      ],
+      "default": "frost",
+      "id": "ui.material"
+    },
+    {
+      "label": "文档 · 自动保存间隔",
+      "type": "integer",
+      "minimum": 5,
+      "maximum": 86400,
+      "default": 60,
+      "id": "document.autosave"
+    },
+    {
+      "label": "文档 · 擦除时保留原图",
+      "type": "boolean",
+      "default": true,
+      "id": "document.preserve_images"
+    },
+    {
+      "label": "白板 · 翻页后自动回到画笔",
+      "type": "boolean",
+      "default": true,
+      "id": "document.auto_pen"
+    },
+    {
+      "label": "白板 · 复制页面插入位置",
+      "type": "enum",
+      "options": [
+        {
+          "value": "after",
+          "label": "当前页之后"
+        },
+        {
+          "value": "before",
+          "label": "当前页之前"
+        },
+        {
+          "value": "first",
+          "label": "第一页"
+        },
+        {
+          "value": "last",
+          "label": "最后一页"
+        }
+      ],
+      "default": "after",
+      "id": "document.copy_placement"
+    },
+    {
+      "label": "手写识别 · 开关",
+      "type": "boolean",
+      "default": true,
+      "id": "ocr.enabled"
+    },
+    {
+      "label": "手写识别 · 停笔后自动识别",
+      "type": "boolean",
+      "default": true,
+      "id": "ocr.automatic"
+    },
+    {
+      "label": "手写识别 · 笔迹处理",
+      "type": "enum",
+      "options": [
+        {
+          "value": "add",
+          "label": "保留笔迹并添加文字"
+        },
+        {
+          "value": "replace",
+          "label": "替换识别到的笔迹"
+        }
+      ],
+      "default": "add",
+      "id": "ocr.output"
+    },
+    {
+      "label": "手写识别 · 停笔等待",
+      "type": "integer",
+      "minimum": 500,
+      "maximum": 5000,
+      "default": 1200,
+      "id": "ocr.delay"
+    },
+    {
+      "label": "双人白板 · 开启或关闭",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.enabled"
+    },
+    {
+      "label": "立体几何 · 几何体或小方块",
+      "type": "enum",
+      "options": [
+        {
+          "value": "solid",
+          "label": "几何体"
+        },
+        {
+          "value": "cubes",
+          "label": "小方块"
+        }
+      ],
+      "default": "solid",
+      "id": "geometry.tab"
+    },
+    {
+      "label": "立体几何 · 保持形状移动截面",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "default": 50,
+      "step": 0.1,
+      "decimals": 1,
+      "id": "geometry.section_position"
+    },
+    {
+      "label": "立体几何 · 缩放",
+      "type": "integer",
+      "minimum": 25,
+      "maximum": 400,
+      "default": 100,
+      "id": "geometry.zoom"
+    },
+    {
+      "label": "立体几何 · 拖动方式",
+      "type": "enum",
+      "options": [
+        {
+          "value": "rotate",
+          "label": "旋转"
+        },
+        {
+          "value": "move",
+          "label": "移动"
+        }
+      ],
+      "default": "rotate",
+      "id": "geometry.drag_mode"
+    },
+    {
+      "label": "小方块 · 编辑层",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 6,
+      "default": 1,
+      "id": "cubes.layer"
+    },
+    {
+      "label": "小方块 · 显示三视图",
+      "type": "boolean",
+      "default": true,
+      "id": "cubes.show_views"
+    },
+    {
+      "label": "小方块 · 揭示数量",
+      "type": "boolean",
+      "default": true,
+      "id": "cubes.show_count"
+    },
+    {
+      "id": "app.connected",
+      "label": "软件已连接",
+      "type": "boolean"
+    },
+    {
+      "id": "app.busy",
+      "label": "正在书写或操作",
+      "type": "boolean"
+    },
+    {
+      "id": "classroom.locked",
+      "label": "课堂保护已锁定",
+      "type": "boolean"
+    },
+    {
+      "id": "document.dirty",
+      "label": "文档有未保存修改",
+      "type": "boolean"
+    },
+    {
+      "id": "page.current",
+      "label": "当前白板页码",
+      "type": "integer"
+    },
+    {
+      "id": "page.count",
+      "label": "白板页数",
+      "type": "integer"
+    },
+    {
+      "id": "history.can_undo",
+      "label": "可以撤销",
+      "type": "boolean"
+    },
+    {
+      "id": "history.can_redo",
+      "label": "可以重做",
+      "type": "boolean"
+    },
+    {
+      "id": "ink.segments",
+      "label": "当前页面笔迹段数",
+      "type": "integer"
+    },
+    {
+      "id": "ink.shapes",
+      "label": "当前页面图形数",
+      "type": "integer"
+    },
+    {
+      "id": "ink.texts",
+      "label": "当前页面文字块数",
+      "type": "integer"
+    },
+    {
+      "id": "ink.images",
+      "label": "当前页面图片数",
+      "type": "integer"
+    },
+    {
+      "id": "selection.count",
+      "label": "选中对象数",
+      "type": "integer"
+    },
+    {
+      "id": "ppt.active",
+      "label": "PPT 放映已连接",
+      "type": "boolean"
+    },
+    {
+      "id": "ppt.page",
+      "label": "PPT 当前页码",
+      "type": "integer"
+    },
+    {
+      "id": "ppt.pages",
+      "label": "PPT 总页数",
+      "type": "integer"
+    },
+    {
+      "id": "ppt.click",
+      "label": "PPT 当前动画步数",
+      "type": "integer"
+    },
+    {
+      "id": "ppt.clicks",
+      "label": "PPT 总动画步数",
+      "type": "integer"
+    },
+    {
+      "id": "timer.seconds",
+      "label": "计时器当前秒数",
+      "type": "integer"
+    },
+    {
+      "id": "timer.alerting",
+      "label": "计时器已到时",
+      "type": "boolean"
+    },
+    {
+      "id": "ocr.ready",
+      "label": "手写识别组件可用",
+      "type": "boolean"
+    },
+    {
+      "id": "geometry.visible",
+      "label": "立体几何窗口已显示",
+      "type": "boolean"
+    },
+    {
+      "id": "geometry.solid",
+      "label": "立体几何当前几何体",
+      "type": "string"
+    },
+    {
+      "id": "geometry.highlight",
+      "label": "立体几何当前高亮",
+      "type": "string"
+    },
+    {
+      "id": "geometry.section",
+      "label": "立体几何当前截面形状",
+      "type": "string"
+    },
+    {
+      "id": "geometry.cubes",
+      "label": "立体几何小方块数",
+      "type": "integer"
+    },
+    {
+      "id": "geometry.sides",
+      "label": "立体几何底面边数",
+      "type": "integer"
+    },
+    {
+      "id": "geometry.width",
+      "label": "立体几何宽度 / 直径",
+      "type": "number"
+    },
+    {
+      "id": "geometry.depth",
+      "label": "立体几何深度",
+      "type": "number"
+    },
+    {
+      "id": "geometry.height",
+      "label": "立体几何高度",
+      "type": "number"
+    },
+    {
+      "id": "geometry.edges",
+      "label": "立体几何棱数",
+      "type": "integer"
+    },
+    {
+      "id": "geometry.vertices",
+      "label": "立体几何顶点数",
+      "type": "integer"
+    },
+    {
+      "id": "geometry.faces",
+      "label": "立体几何面数",
+      "type": "integer"
+    },
+    {
+      "id": "geometry.section_movable",
+      "label": "立体几何截面可移动",
+      "type": "boolean"
+    },
+    {
+      "id": "geometry.yaw",
+      "label": "立体几何水平角度",
+      "type": "number"
+    },
+    {
+      "id": "geometry.elevation",
+      "label": "立体几何俯仰角度",
+      "type": "number"
+    },
+    {
+      "id": "geometry.pan_x",
+      "label": "立体几何水平位置",
+      "type": "number"
+    },
+    {
+      "id": "geometry.pan_y",
+      "label": "立体几何垂直位置",
+      "type": "number"
+    },
+    {
+      "id": "cubes.can_undo",
+      "label": "小方块可撤销摆放",
+      "type": "boolean"
+    },
+    {
+      "id": "cubes.can_redo",
+      "label": "小方块可重做摆放",
+      "type": "boolean"
+    },
+    {
+      "id": "cubes.front_cells",
+      "label": "小方块正视图格数",
+      "type": "integer"
+    },
+    {
+      "id": "cubes.side_cells",
+      "label": "小方块右视图格数",
+      "type": "integer"
+    },
+    {
+      "id": "cubes.top_cells",
+      "label": "小方块俯视图格数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.tool",
+      "label": "双人白板 · 左侧工具",
+      "type": "string"
+    },
+    {
+      "id": "dual.left.color",
+      "label": "双人白板 · 左侧颜色",
+      "type": "color"
+    },
+    {
+      "id": "dual.left.width",
+      "label": "双人白板 · 左侧笔宽",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.strokes",
+      "label": "双人白板 · 左侧笔迹数",
+      "type": "integer"
+    },
+    {
+      "label": "双人白板 · 左侧白板 · 无限画布",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.left.canvas.infinite"
+    },
+    {
+      "label": "双人白板 · 左侧白板 · 背景模板",
+      "type": "enum",
+      "options": [
+        {
+          "value": "none",
+          "label": "无背景"
+        },
+        {
+          "value": "horizontal",
+          "label": "横线"
+        },
+        {
+          "value": "vertical",
+          "label": "竖线"
+        },
+        {
+          "value": "four_line",
+          "label": "四线三格"
+        },
+        {
+          "value": "pinyin",
+          "label": "拼音格"
+        },
+        {
+          "value": "basketball",
+          "label": "篮球场"
+        },
+        {
+          "value": "football",
+          "label": "足球场"
+        },
+        {
+          "value": "staff",
+          "label": "五线谱"
+        }
+      ],
+      "default": "none",
+      "id": "dual.left.canvas.background"
+    },
+    {
+      "label": "双人白板 · 左侧白板 · 黑板或白板",
+      "type": "enum",
+      "options": [
+        {
+          "value": "WHITE",
+          "label": "白板"
+        },
+        {
+          "value": "BLACK",
+          "label": "黑板"
+        }
+      ],
+      "default": "WHITE",
+      "id": "dual.left.canvas.board_style"
+    },
+    {
+      "label": "双人白板 · 左侧画笔 · 笔形",
+      "type": "enum",
+      "options": [
+        {
+          "value": "pen",
+          "label": "圆珠笔"
+        },
+        {
+          "value": "fountain",
+          "label": "钢笔"
+        },
+        {
+          "value": "brush",
+          "label": "毛笔"
+        },
+        {
+          "value": "calligraphy",
+          "label": "书法笔"
+        },
+        {
+          "value": "pencil",
+          "label": "铅笔"
+        },
+        {
+          "value": "crayon",
+          "label": "蜡笔"
+        },
+        {
+          "value": "chalk",
+          "label": "粉笔"
+        },
+        {
+          "value": "neon",
+          "label": "霓虹笔"
+        },
+        {
+          "value": "dashed",
+          "label": "虚线笔"
+        },
+        {
+          "value": "rainbow",
+          "label": "彩虹笔"
+        },
+        {
+          "value": "arrow",
+          "label": "箭头笔"
+        }
+      ],
+      "default": "pen",
+      "id": "dual.left.pen.style"
+    },
+    {
+      "label": "双人白板 · 左侧画笔 · 随速度改变粗细",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.left.pen.speed_width"
+    },
+    {
+      "label": "双人白板 · 左侧画笔 · 书法笔角度",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 180,
+      "default": 45,
+      "id": "dual.left.pen.calligraphy_angle"
+    },
+    {
+      "label": "双人白板 · 左侧荧光笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "dual.left.marker.color"
+    },
+    {
+      "label": "双人白板 · 左侧荧光笔 · 粗细",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 80,
+      "default": 20,
+      "id": "dual.left.marker.width"
+    },
+    {
+      "label": "双人白板 · 左侧荧光笔 · 不透明度",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 90,
+      "default": 40,
+      "id": "dual.left.marker.opacity"
+    },
+    {
+      "label": "双人白板 · 左侧激光笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "dual.left.laser.color"
+    },
+    {
+      "label": "双人白板 · 左侧激光笔 · 粗细",
+      "type": "integer",
+      "minimum": 6,
+      "maximum": 40,
+      "default": 10,
+      "id": "dual.left.laser.width"
+    },
+    {
+      "label": "双人白板 · 左侧橡皮 · 擦除方式",
+      "type": "enum",
+      "options": [
+        {
+          "value": "CIRCLE",
+          "label": "按区域擦除"
+        },
+        {
+          "value": "STROKE",
+          "label": "整笔擦除"
+        }
+      ],
+      "default": "CIRCLE",
+      "id": "dual.left.eraser.type"
+    },
+    {
+      "label": "双人白板 · 左侧橡皮 · 大小",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 40,
+      "id": "dual.left.eraser.size"
+    },
+    {
+      "label": "双人白板 · 左侧书写 · 多指书写",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.left.input.multitouch"
+    },
+    {
+      "label": "双人白板 · 左侧书写 · 智能图形",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.left.input.smart_shapes"
+    },
+    {
+      "label": "双人白板 · 左侧白板 · 翻页后自动回到画笔",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.left.document.auto_pen"
+    },
+    {
+      "label": "双人白板 · 左侧白板 · 复制页面插入位置",
+      "type": "enum",
+      "options": [
+        {
+          "value": "after",
+          "label": "当前页之后"
+        },
+        {
+          "value": "before",
+          "label": "当前页之前"
+        },
+        {
+          "value": "first",
+          "label": "第一页"
+        },
+        {
+          "value": "last",
+          "label": "最后一页"
+        }
+      ],
+      "default": "after",
+      "id": "dual.left.document.copy_placement"
+    },
+    {
+      "id": "dual.left.app.busy",
+      "label": "双人白板 · 左侧正在书写或操作",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.left.document.dirty",
+      "label": "双人白板 · 左侧文档有未保存修改",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.left.page.current",
+      "label": "双人白板 · 左侧当前白板页码",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.page.count",
+      "label": "双人白板 · 左侧白板页数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.history.can_undo",
+      "label": "双人白板 · 左侧可以撤销",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.left.history.can_redo",
+      "label": "双人白板 · 左侧可以重做",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.left.ink.segments",
+      "label": "双人白板 · 左侧当前页面笔迹段数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.ink.shapes",
+      "label": "双人白板 · 左侧当前页面图形数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.ink.texts",
+      "label": "双人白板 · 左侧当前页面文字块数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.ink.images",
+      "label": "双人白板 · 左侧当前页面图片数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.left.selection.count",
+      "label": "双人白板 · 左侧选中对象数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.tool",
+      "label": "双人白板 · 右侧工具",
+      "type": "string"
+    },
+    {
+      "id": "dual.right.color",
+      "label": "双人白板 · 右侧颜色",
+      "type": "color"
+    },
+    {
+      "id": "dual.right.width",
+      "label": "双人白板 · 右侧笔宽",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.strokes",
+      "label": "双人白板 · 右侧笔迹数",
+      "type": "integer"
+    },
+    {
+      "label": "双人白板 · 右侧白板 · 无限画布",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.right.canvas.infinite"
+    },
+    {
+      "label": "双人白板 · 右侧白板 · 背景模板",
+      "type": "enum",
+      "options": [
+        {
+          "value": "none",
+          "label": "无背景"
+        },
+        {
+          "value": "horizontal",
+          "label": "横线"
+        },
+        {
+          "value": "vertical",
+          "label": "竖线"
+        },
+        {
+          "value": "four_line",
+          "label": "四线三格"
+        },
+        {
+          "value": "pinyin",
+          "label": "拼音格"
+        },
+        {
+          "value": "basketball",
+          "label": "篮球场"
+        },
+        {
+          "value": "football",
+          "label": "足球场"
+        },
+        {
+          "value": "staff",
+          "label": "五线谱"
+        }
+      ],
+      "default": "none",
+      "id": "dual.right.canvas.background"
+    },
+    {
+      "label": "双人白板 · 右侧白板 · 黑板或白板",
+      "type": "enum",
+      "options": [
+        {
+          "value": "WHITE",
+          "label": "白板"
+        },
+        {
+          "value": "BLACK",
+          "label": "黑板"
+        }
+      ],
+      "default": "WHITE",
+      "id": "dual.right.canvas.board_style"
+    },
+    {
+      "label": "双人白板 · 右侧画笔 · 笔形",
+      "type": "enum",
+      "options": [
+        {
+          "value": "pen",
+          "label": "圆珠笔"
+        },
+        {
+          "value": "fountain",
+          "label": "钢笔"
+        },
+        {
+          "value": "brush",
+          "label": "毛笔"
+        },
+        {
+          "value": "calligraphy",
+          "label": "书法笔"
+        },
+        {
+          "value": "pencil",
+          "label": "铅笔"
+        },
+        {
+          "value": "crayon",
+          "label": "蜡笔"
+        },
+        {
+          "value": "chalk",
+          "label": "粉笔"
+        },
+        {
+          "value": "neon",
+          "label": "霓虹笔"
+        },
+        {
+          "value": "dashed",
+          "label": "虚线笔"
+        },
+        {
+          "value": "rainbow",
+          "label": "彩虹笔"
+        },
+        {
+          "value": "arrow",
+          "label": "箭头笔"
+        }
+      ],
+      "default": "pen",
+      "id": "dual.right.pen.style"
+    },
+    {
+      "label": "双人白板 · 右侧画笔 · 随速度改变粗细",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.right.pen.speed_width"
+    },
+    {
+      "label": "双人白板 · 右侧画笔 · 书法笔角度",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 180,
+      "default": 45,
+      "id": "dual.right.pen.calligraphy_angle"
+    },
+    {
+      "label": "双人白板 · 右侧荧光笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "dual.right.marker.color"
+    },
+    {
+      "label": "双人白板 · 右侧荧光笔 · 粗细",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 80,
+      "default": 20,
+      "id": "dual.right.marker.width"
+    },
+    {
+      "label": "双人白板 · 右侧荧光笔 · 不透明度",
+      "type": "integer",
+      "minimum": 10,
+      "maximum": 90,
+      "default": 40,
+      "id": "dual.right.marker.opacity"
+    },
+    {
+      "label": "双人白板 · 右侧激光笔 · 颜色",
+      "type": "color",
+      "default": "#e53935",
+      "id": "dual.right.laser.color"
+    },
+    {
+      "label": "双人白板 · 右侧激光笔 · 粗细",
+      "type": "integer",
+      "minimum": 6,
+      "maximum": 40,
+      "default": 10,
+      "id": "dual.right.laser.width"
+    },
+    {
+      "label": "双人白板 · 右侧橡皮 · 擦除方式",
+      "type": "enum",
+      "options": [
+        {
+          "value": "CIRCLE",
+          "label": "按区域擦除"
+        },
+        {
+          "value": "STROKE",
+          "label": "整笔擦除"
+        }
+      ],
+      "default": "CIRCLE",
+      "id": "dual.right.eraser.type"
+    },
+    {
+      "label": "双人白板 · 右侧橡皮 · 大小",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 200,
+      "default": 40,
+      "id": "dual.right.eraser.size"
+    },
+    {
+      "label": "双人白板 · 右侧书写 · 多指书写",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.right.input.multitouch"
+    },
+    {
+      "label": "双人白板 · 右侧书写 · 智能图形",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.right.input.smart_shapes"
+    },
+    {
+      "label": "双人白板 · 右侧白板 · 翻页后自动回到画笔",
+      "type": "boolean",
+      "default": true,
+      "id": "dual.right.document.auto_pen"
+    },
+    {
+      "label": "双人白板 · 右侧白板 · 复制页面插入位置",
+      "type": "enum",
+      "options": [
+        {
+          "value": "after",
+          "label": "当前页之后"
+        },
+        {
+          "value": "before",
+          "label": "当前页之前"
+        },
+        {
+          "value": "first",
+          "label": "第一页"
+        },
+        {
+          "value": "last",
+          "label": "最后一页"
+        }
+      ],
+      "default": "after",
+      "id": "dual.right.document.copy_placement"
+    },
+    {
+      "id": "dual.right.app.busy",
+      "label": "双人白板 · 右侧正在书写或操作",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.right.document.dirty",
+      "label": "双人白板 · 右侧文档有未保存修改",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.right.page.current",
+      "label": "双人白板 · 右侧当前白板页码",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.page.count",
+      "label": "双人白板 · 右侧白板页数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.history.can_undo",
+      "label": "双人白板 · 右侧可以撤销",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.right.history.can_redo",
+      "label": "双人白板 · 右侧可以重做",
+      "type": "boolean"
+    },
+    {
+      "id": "dual.right.ink.segments",
+      "label": "双人白板 · 右侧当前页面笔迹段数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.ink.shapes",
+      "label": "双人白板 · 右侧当前页面图形数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.ink.texts",
+      "label": "双人白板 · 右侧当前页面文字块数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.ink.images",
+      "label": "双人白板 · 右侧当前页面图片数",
+      "type": "integer"
+    },
+    {
+      "id": "dual.right.selection.count",
+      "label": "双人白板 · 右侧选中对象数",
+      "type": "integer"
+    }
+  ],
+  "excluded": [
+    "任意代码、命令和属性写入",
+    "删除页面、清空文档和覆盖文件",
+    "退出应用和结束第三方进程",
+    "读取笔迹内容、文件路径、名单、密码和配对密钥",
+    "绕过课堂保护或教学隔离"
+  ]
+}

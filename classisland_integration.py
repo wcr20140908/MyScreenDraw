@@ -12,9 +12,10 @@ import tempfile
 import time
 import weakref
 
-from PyQt6.QtCore import QObject, QEvent, QTimer, pyqtSlot
+from PyQt6.QtCore import QObject, QEvent, QPointF, Qt, QTimer, pyqtSlot
+from PyQt6.QtGui import QMouseEvent
 from PyQt6 import sip
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QAbstractButton, QAbstractSlider, QAbstractSpinBox, QApplication
 
 from classisland_schedule import (
     GuardConfig, ProfileScheduler, ScheduleState, normalize_guard_config,
@@ -188,7 +189,7 @@ class ClassIslandIntegration(QObject):
             if observation is not None:
                 previous, previous_mono = observation
                 elapsed = mono - previous_mono
-                if (elapsed < 0 or elapsed > 5 or now.utcoffset() != previous.utcoffset()
+                if (elapsed < 0 or now.utcoffset() != previous.utcoffset()
                         or abs((now - previous).total_seconds() - elapsed) > 2):
                     self._grants.clear()
                     self._clock_uncertain_week = self._week()
@@ -278,7 +279,32 @@ class ClassIslandIntegration(QObject):
         self.widget.setEnabled(self.enabled)
         if not self.storage_ok:
             self.widget.error_label.setText("本地档案不可读，课间保护已放行。请重新导入档案并设置密码。")
+        self._update_preflight_status(self.state())
         return self.widget
+
+    def _update_preflight_status(self, state):
+        if self.widget is None:
+            return
+        if not self.enabled:
+            text = "练习模式不运行课前检查。"
+        elif not self.config.preflight:
+            text = "课前检查已关闭。"
+        elif not self.storage_ok:
+            text = "课堂配置无法读取，请重新读取或导入档案。"
+        elif self.scheduler.profile is None:
+            text = "尚未应用课表，请先读取当前 ClassIsland 档案或手动导入。仅打开开关还不能确定上课时间。"
+        elif state.reason == "clock_changed_reimport_required":
+            text = "检测到系统时间变化，请重新读取或导入档案；确认前暂停课前检查和课间保护。"
+        elif state.next_class_start is not None:
+            reminder = state.next_class_start - timedelta(seconds=30)
+            text = f"下一节 {state.next_class_start:%H:%M:%S} 上课；{reminder:%H:%M:%S} 显示检查结果（每节一次）。"
+        elif state.reason == "plan_rule_unknown":
+            text = "尚不能确定当前课表，请确认下方本周轮周；不支持的课表规则需在 ClassIsland 中调整后重新读取。"
+        elif state.reason in ("outside_confirmed_break", "class"):
+            text = "今天已没有下一节有效课程，暂不弹出课前检查。"
+        else:
+            text = "当前档案无法确定今天的下一节课，请检查课表是否启用、课表组及轮周，再重新读取档案。"
+        self.widget.preflight_status.setText(text)
 
     def _check_health(self):
         writable = False
@@ -301,6 +327,29 @@ class ClassIslandIntegration(QObject):
         if dialog is not None:
             dialog.reject()
 
+    def _finish_dual_input(self, *, reset_controls=False):
+        window = getattr(self.panel, "dual_board_window", None)
+        if window is not None and not sip.isdeleted(window):
+            window.workspace.finish_all()
+            window.workspace._mouse_down = False
+            for button in window.findChildren(QAbstractButton):
+                button.setDown(False)
+            for slider in window.findChildren(QAbstractSlider):
+                # The guard consumes the real release. Reset Qt's private
+                # pressedControl too, or an unlocking press can resume the drag.
+                slider.mouseReleaseEvent(QMouseEvent(QEvent.Type.MouseButtonRelease,
+                    QPointF(slider.rect().center()), Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+                slider.setRepeatAction(QAbstractSlider.SliderAction.SliderNoAction)
+                slider.setSliderDown(False)
+            if reset_controls:
+                # Disabling a spin box cancels Qt's internal held-arrow repeat.
+                # Restore availability so the next deliberate press can unlock.
+                for spin in window.findChildren(QAbstractSpinBox):
+                    if spin.isEnabled():
+                        spin.setEnabled(False)
+                        spin.setEnabled(True)
+
     def tick(self):
         if self._closed or not self.enabled:
             return
@@ -308,36 +357,42 @@ class ClassIslandIntegration(QObject):
         annotation = self._required("annotation", state)
         settings = self._required("settings", state)
         cv = getattr(self.panel, "canvas", None)
-        if annotation and not self._annotation_was_locked and cv is not None:
-            cv.finish_active_ink()
-            cv._cancel_all_pointers()
-            cv.cancel_pending_points()
-            cv._cancel_smart_recognition(drop_pending=True)
-            if cv.editing_text_id is not None:
-                cv.end_text_edit()
-            self.panel.close_text_input()
+        if annotation and not self._annotation_was_locked:
+            if cv is not None:
+                cv.finish_active_ink()
+                cv._cancel_all_pointers()
+                cv.cancel_pending_points()
+                cv._cancel_smart_recognition(drop_pending=True)
+                if cv.editing_text_id is not None:
+                    cv.end_text_edit()
+                self.panel.close_text_input()
+            self._finish_dual_input(reset_controls=True)
         self._annotation_was_locked, self._settings_was_locked = annotation, settings
         if settings and getattr(self.panel, "settings_panel", None) is not None:
             self.panel.settings_panel.hide()
         guard = getattr(self.panel, "software_guard", None)
         if guard is not None:
             guard.set_blocked("classroom", annotation)
-        decision = self.preflight.tick(state, enabled=self.config.preflight)
+        self._update_preflight_status(state)
+        lifecycle = self.panel.lifecycle
+        can_present = (not lifecycle.is_exiting() and self.panel.runtime_context.ui_active
+                       and not getattr(self.panel, "_teaching_suspended", False))
+        decision = self.preflight.tick(state, enabled=self.config.preflight, can_present=can_present)
         if decision.close:
             self._close_preflight()
         if decision.prepare:
             self._results = self._check_health()
-        lifecycle = self.panel.lifecycle
-        if decision.show and not lifecycle.is_exiting() and self.panel.runtime_context.ui_active:
+        if decision.show:
             self._close_preflight()
-            dialog = PreflightResultDialog(decision.deadline, self._results, parent=self.panel,
+            dialog = PreflightResultDialog(decision.deadline, self._results,
                                            clock=self.clock, monotonic_clock=self.monotonic_clock)
             self.dialog = dialog
             dialog.lesson_key = decision.lesson_key
-            lifecycle.register_teaching_window(dialog)
+            self.destroyed.connect(dialog.deleteLater)
+            lifecycle.register_background_notification(dialog)
             dialog.finished.connect(self._preflight_finished)
             dialog.show()
-            self.panel.raise_floating(dialog)
+            lifecycle._raise_teaching_window(dialog)
 
     @pyqtSlot(int)
     def _preflight_finished(self, _code):
@@ -355,11 +410,25 @@ class ClassIslandIntegration(QObject):
         starts = (QEvent.Type.MouseButtonPress, QEvent.Type.TabletPress, QEvent.Type.TouchBegin,
                   QEvent.Type.KeyPress, QEvent.Type.InputMethod)
         ongoing = (QEvent.Type.MouseMove, QEvent.Type.TabletMove, QEvent.Type.TouchUpdate)
+        dual = getattr(self.panel, "dual_board_window", None)
+        # QShortcut receives its own event as a QObject, not as its parent widget.
+        receiver = watched.parent() if kind == QEvent.Type.Shortcut else watched
+        in_dual = (dual is not None and not sip.isdeleted(dual)
+                   and hasattr(receiver, "parentWidget")
+                   and dual.owns_widget(receiver))
+        if in_dual:
+            starts += (QEvent.Type.MouseButtonDblClick, QEvent.Type.Wheel, QEvent.Type.Shortcut)
+            # Controls may activate on release, even if their press predated the
+            # break. Also suppress a stale touch/pen sequence until it ends.
+            ongoing += (QEvent.Type.MouseButtonRelease, QEvent.Type.TabletRelease,
+                        QEvent.Type.TouchEnd, QEvent.Type.TouchCancel, QEvent.Type.KeyRelease)
         if kind not in starts + ongoing:
             return False
         cv = getattr(self.panel, "canvas", None)
         action = None
-        if watched is cv and not cv.is_roaming:
+        if in_dual:
+            action = "annotation"
+        elif watched is cv and not cv.is_roaming:
             action = "annotation"
         elif hasattr(watched, "parentWidget"):
             for name, candidate in (("settings", "settings_panel"), ("annotation", "text_panel"),
@@ -370,6 +439,8 @@ class ClassIslandIntegration(QObject):
                     break
         if action is None or not self._required(action, self.state()):
             return False
+        if in_dual:
+            self._finish_dual_input(reset_controls=not self._annotation_was_locked)
         if kind in starts:
             self.authorize(action)
         # Consume the unlocking event; never replay a stale stroke/key after a dialog.

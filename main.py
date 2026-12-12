@@ -320,7 +320,9 @@ import copy
 import tempfile
 from export_pipeline import export_document, ExportResult, ExportFailure
 from stroke_cache import StrokeGeometryCache
+from ink_stroke import RealtimeStroke, event_time, ink_outline
 from board_view import BoardView, BoardGesture
+from palm_eraser_qt import PalmCanvasController
 from custom_colors import (CustomColorsDialog, normalize_custom_schemes,
                            palette_from_theme, resolved_theme)
 from recovery_dialog import RecoveryDialog
@@ -355,6 +357,7 @@ from page_list import PageListWidget
 from version import APP_VERSION
 import formula
 import touch_keyboard
+from PyQt6 import sip
 import i18n
 from i18n import tr, trf, CURRENT
 from startup_preferences import (InterfacePreferences, LANGUAGE_NAMES, SCALE_MIN, SCALE_MAX,
@@ -369,7 +372,7 @@ from update_sources import (SOURCES as UPDATE_SOURCES, releases_url, official_as
                             verify_descriptor, verify_downloaded_manifest, MAX_DESCRIPTOR_BYTES)
 from update_notes import NotesController, ReleaseNotesSection, UpdateHistoryDialog, release_body, version_tag
 from chalk_texture import make_chalk_texture
-from themed_controls import apply_combo_theme, controls_stylesheet, theme_palette
+from themed_controls import apply_combo_theme, apply_theme_stylesheet, controls_stylesheet, theme_palette
 from pen_defaults import PenDefaultsEditor, normalize_presets, capture_current, apply_preset
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QPushButton,
                              QToolButton, QCheckBox,
@@ -383,7 +386,7 @@ from PyQt6.QtCore import (Qt, QPoint, QPointF, QRect, QRectF, QTimer, QTranslato
                           QPropertyAnimation, QParallelAnimationGroup, QEasingCurve)
 from PyQt6.QtGui import (QPainter, QPen, QColor, QFont, QPainterPath, QFontMetricsF, QTransform, QPolygonF,
                          QPixmap, QPdfWriter, QPageSize, QCursor, QGuiApplication, QIcon, QImage, QImageReader,
-                         QEventPoint, QInputDevice, QPaintEngine, QBrush, QConicalGradient, QDesktopServices)
+                         QEventPoint, QInputDevice, QPaintEngine, QBrush, QConicalGradient, QDesktopServices, QMouseEvent)
 from pynput import keyboard
 
 TELEMETRY_MAX_BYTES = 1024 * 1024   # 单个日志文件上限：1MB
@@ -427,6 +430,13 @@ def teaching_floating_windows(panel):
     lifecycle = getattr(panel, "lifecycle", None)
     windows = getattr(lifecycle, "teaching_windows", None)
     return list(windows()) if callable(windows) else []
+
+
+def canvas_owned_windows(panel, windows):
+    # Background reminders stay in the visual stack, but must never inherit
+    # the canvas's native owner: hiding it would hide the reminder on Windows.
+    notifications = getattr(getattr(panel, "lifecycle", None), "_background_notifications", ())
+    return [window for window in windows if window not in notifications]
 
 
 @contextlib.contextmanager
@@ -551,12 +561,33 @@ def notify_user(parent, title, message, *, level="warning", exc=None):
         LOGGER.warning("%s: %s", title, text)
     if parent is None:
         return
-    if level == "information":
-        QMessageBox.information(parent, title, text)
-    elif level == "critical":
-        QMessageBox.critical(parent, title, text)
-    else:
-        QMessageBox.warning(parent, title, text)
+    box = QMessageBox(parent)
+    box.setWindowTitle(title)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setText(text)
+    theme = getattr(parent, "theme", None)
+    if theme is not None:
+        box.setPalette(theme_palette(theme))
+        box.setStyleSheet(f'QMessageBox {{ background: {theme["panel"]}; }} '
+                          f'QMessageBox QLabel {{ color: {theme["text"]}; }}')
+    box.setIcon({"information": QMessageBox.Icon.Information,
+                 "critical": QMessageBox.Icon.Critical}.get(level, QMessageBox.Icon.Warning))
+    box.setStandardButtons(QMessageBox.StandardButton.Ok)
+    box.setDefaultButton(QMessageBox.StandardButton.Ok)
+    box.setEscapeButton(QMessageBox.StandardButton.Ok)
+    box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+    lifecycle = getattr(parent, "lifecycle", None)
+    try:
+        # A modal notice outside the managed stack can sit behind the full-screen
+        # canvas while blocking every tool until its invisible OK is pressed.
+        if lifecycle is not None:
+            lifecycle.register_teaching_window(box)
+        box.exec()
+    finally:
+        box.hide()
+        if lifecycle is not None:
+            lifecycle.unregister_tool_window(box)
+        box.deleteLater()
 
 
 def map_io_exception(exc, path="", *, default_key="err_io"):
@@ -697,6 +728,9 @@ def normalize_pen_options(style, values=None):
         value = values.get(name, default)
         valid = isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
         result[name] = int(value) if valid else default
+    # Per-stroke metadata, deliberately absent from the UI option/slider table.
+    if style == "chalk" and type(values.get("texture_version")) is int and values["texture_version"] == 2:
+        result["texture_version"] = 2
     return result
 
 
@@ -720,6 +754,8 @@ def clone_segment(seg, **overrides):
         clone["nib"] = float(nib)
     if seg.get("options"):
         clone["options"] = dict(seg["options"])
+    if "ink" in seg:
+        clone["ink"] = tuple(seg["ink"])
     clone.update(overrides)
     return clone
 
@@ -730,11 +766,14 @@ def style_texture(style, color, options=None):
     density = options.get("density", 70) / 100.0
     grain_alpha = options.get("opacity", 86) * 2.55
     key = (style, color.rgba(), density, grain_alpha)
+    if style == "chalk":
+        key += (options.get("texture_version", 1),)
     image = _TEXTURE_CACHE.get(key)
     if image is not None:
         return image
     if style == "chalk":
-        image = make_chalk_texture(color, options["density"], options["opacity"])
+        image = make_chalk_texture(color, options["density"], options["opacity"],
+                                   version=options.get("texture_version", 1))
         if len(_TEXTURE_CACHE) > 64:
             _TEXTURE_CACHE.clear()
         _TEXTURE_CACHE[key] = image
@@ -920,6 +959,8 @@ def serialize_page(page):
                 entry["options"] = normalize_pen_options(style, seg["options"])
         if seg.get("nib") is not None:
             entry["nib"] = round(float(seg["nib"]), 2)
+        if "ink" in seg:
+            entry["ink"] = [round(w, 3) for w in seg["ink"]]
         serialized["segments"].append(entry)
     for item in page.get("texts", []):
         entry = {
@@ -1005,6 +1046,13 @@ def deserialize_page(data):
                 entry["options"] = normalize_pen_options(style, seg["options"])
             if style == "calligraphy":
                 entry["nib"] = _coerce_float(seg.get("nib", 45.0), 45.0) % 360.0
+        widths = seg.get("ink")
+        if (not entry["marker"] and style in (None, "pen", "fountain", "brush")
+                and isinstance(widths, (list, tuple)) and len(widths) == 2
+                and all(isinstance(w, (float, int)) and not isinstance(w, bool)
+                        and .1 <= w <= 400 and math.isfinite(w) for w in widths)):
+            entry["ink"] = tuple(float(w) for w in widths)
+            pen.setWidthF(max(entry["ink"]))
         page["segments"].append(entry)
     for item in data.get("texts", []):
         pos = item.get("pos", [0, 0])
@@ -3551,12 +3599,17 @@ class DrawingCanvas(QMainWindow):
         self.smart_shapes_enabled = True
         # 多指同时书写：触控大屏上两名学生可以各写一笔。关掉则退回单指（主接触点）
         self.smart_multitouch_enabled = True
+        self.palm_eraser = PalmCanvasController(self)
         # 速度→宽度：快写变细，模拟真笔。关掉则恢复 5.2.0 的恒定宽度
         self.speed_width_enabled = True
         self._speed_mm_s = None
         self._speed_at = None
         self._speed_anchor = None
         self._last_seg_width = None
+        self._live_ink = None
+        self._ink_timestamp = None
+        self._native_pen_devices = set()
+        self._tablet_forwarding = False
         self._stroke_style = "pen"
         self._stroke_length = 0.0
         self._stroke_hue = 0.0
@@ -3912,6 +3965,8 @@ class DrawingCanvas(QMainWindow):
 
     @staticmethod
     def event_pressure(event):
+        if hasattr(event, "_ink_pressure"):
+            return max(.05, min(1.0, float(event._ink_pressure)))
         try:
             points = event.points()
             if points:
@@ -4045,6 +4100,7 @@ class DrawingCanvas(QMainWindow):
         return super().update(*args)
 
     def view_changed(self):
+        self._finish_erase()
         ppt = getattr(self, "_ppt_annotation", None)
         if ppt is not None and ppt.owns_live_page:
             ppt.canvas_changed()
@@ -4205,6 +4261,22 @@ class DrawingCanvas(QMainWindow):
                 (last.x2(), last.y2()) if last is not None else None)
 
     def load_page(self, page):
+        self._finish_erase()
+        self._cancel_smart_recognition(drop_pending=True)
+        for key in list(self._pointer_slots):
+            with self._pointer_scope(key):
+                self._discard_teaching_operation(self._teaching_stroke_operation)
+                self._discard_teaching_recognition(self._take_teaching_recognition())
+            self._drop_pointer(key)
+        self._discard_teaching_operation(self._teaching_stroke_operation)
+        self._teaching_stroke_operation = None
+        self._discard_teaching_recognition(self._take_teaching_recognition())
+        self.current_stroke_id = self.last_point = self._live_ink = None
+        self.current_stroke_segments = []
+        self.current_stroke_points = []
+        self.current_stroke_widths = []
+        self._stroke_uses_delta = False
+        self._ink_timestamp = None
         self._cancel_teaching_roam()
         self._discard_teaching_edit()
         self._ink_page_pending = False
@@ -4250,6 +4322,7 @@ class DrawingCanvas(QMainWindow):
             self.current_page = 0
 
     def save_current_page(self):
+        self._finish_erase()
         ppt = getattr(self, "_ppt_annotation", None)
         if ppt is not None and ppt.owns_live_page:
             return ppt.save_current_page()
@@ -4345,6 +4418,9 @@ class DrawingCanvas(QMainWindow):
         return isinstance(entry, dict) and entry.get(cls.DELTA_MARK) == "erase"
 
     def _finish_erase(self):
+        palm = getattr(self, "palm_eraser", None)
+        if palm is not None:
+            palm.end_before_edit()
         entry = self.pending_undo
         if not self._is_erase_delta(entry):
             return False
@@ -5764,6 +5840,8 @@ class DrawingCanvas(QMainWindow):
         "_speed_at": None,        # 上一次测速的时刻
         "_speed_anchor": None,    # 测速锚点：手抖在它附近来回，慢写会持续离开它
         "_last_seg_width": None,  # 上一段的宽度，用于限制相邻段的宽度跳变
+        "_live_ink": None,
+        "_ink_timestamp": None,
         # 笔形：落笔那一刻定下，一笔之内不变；彩虹笔的色相和起笔渐粗都按这一笔走过的长度算
         "_stroke_style": "pen",
         "_stroke_length": 0.0,
@@ -5958,6 +6036,7 @@ class DrawingCanvas(QMainWindow):
             self.current_stroke_points = []
             self.current_stroke_widths = []
             self.current_stroke_segments = []
+            self._live_ink = None
             self.last_point = None
             self.update()
             if before is not None:
@@ -6007,6 +6086,20 @@ class DrawingCanvas(QMainWindow):
         self._stroke_length = 0.0
         self._stroke_hue = float(max(0, self.pen_color.hsvHue()))
         self._stroke_options = normalize_pen_options(self._stroke_style, self.pen_options.get(self._stroke_style))
+        if self._stroke_style == "chalk":
+            self._stroke_options["texture_version"] = 2
+        self._live_ink = None
+        if self.draw_state == "PEN" and self._stroke_style in ("pen", "fountain", "brush"):
+            if self._stroke_style != "pen" or self.speed_width_enabled:
+                self._live_ink = RealtimeStroke(pos, self.pen_width, self._stroke_style,
+                    self._stroke_options, self.speed_width_enabled, self.current_pressure,
+                    self._ink_timestamp, self._speed_px_per_mm,
+                    .5 / self.board_view.zoom if self.board_view_active else .5)
+                # An immediate dot avoids waiting for the first move sample.
+                # The dot uses the starting width, and becomes the start cap.
+                width = round(self._live_ink.width, 3)
+                dot = self._append_live_segment(QPointF(pos), QPointF(pos), width, width)
+                self.repaint_ink([dot])
         if self._active_pointer is None:
             self._mouse_stroke_since = time.perf_counter()
 
@@ -6021,6 +6114,7 @@ class DrawingCanvas(QMainWindow):
         self.current_stroke_points = []
         self.current_stroke_widths = []
         self.current_stroke_segments = []
+        self._live_ink = None
 
     def _take_teaching_recognition(self):
         operation = self._teaching_recognition_operation
@@ -6065,22 +6159,21 @@ class DrawingCanvas(QMainWindow):
             segments = self.current_stroke_segments
             if not segments or segments[0]["id"] != stroke_id:
                 segments = [s for s in self.all_segments if s["id"] == stroke_id]
-            dirty = self.ink_dirty_rect(segments)
+            # Live ink is already visible and its tail has already been shaped.
+            # Only styles adding new geometry on release need another ink pass.
+            live_ink = self._live_ink is not None
+            dirty = QRectF() if live_ink else self.ink_dirty_rect(segments)
             self._finish_stroke_style(stroke_id)
-            # Taper edits pen widths in place; all other finishes are append-only.
-            changed_widths = self._stroke_style in ("fountain", "brush")
-            cache = self._stroke_geometry_cache
-            if changed_widths and cache.source is self.all_segments:
-                cache.refresh_objects(self.all_segments, {stroke_id}, GROUPED_STYLES, self.segment_ink_radius)
-                changed_widths = False
-            committed = self.commit_stroke_delta(stroke_id, segments, repaint=False, strokes_changed=changed_widths)
+            committed = self.commit_stroke_delta(stroke_id, segments, repaint=False, strokes_changed=False)
             if committed:
                 self._ink_page_pending = self.whiteboard_mode
-                dirty = dirty.united(self.ink_dirty_rect(segments))
-                self.update(dirty.toAlignedRect())
+                if not live_ink:
+                    dirty = dirty.united(self.ink_dirty_rect(segments))
+                    self.update(dirty.toAlignedRect())
             # 这一笔到此结束。留着旧 id 会让「接管时丢弃合成鼠标笔」误判到已画完的笔迹上。
             self.current_stroke_id = None
             self.current_stroke_segments = []
+            self._live_ink = None
             self._mouse_stroke_since = None
             if committed and self.panel is not None and self.draw_state == "PEN":
                 self.panel.handwriting_stroke_committed(stroke_id)
@@ -6821,6 +6914,7 @@ class DrawingCanvas(QMainWindow):
                     "line": QLineF(seg["line"]),
                     "pen": QPen(seg["pen"]),
                     "nib": seg.get("nib"),
+                    "ink": seg.get("ink"),
                 }
                 for i, seg in enumerate(self.all_segments)
                 if seg["id"] in self.selected_ids
@@ -6852,6 +6946,8 @@ class DrawingCanvas(QMainWindow):
             self.all_segments[saved["index"]]["pen"] = QPen(saved["pen"])
             if saved.get("nib") is not None:
                 self.all_segments[saved["index"]]["nib"] = saved["nib"]
+            if saved.get("ink") is not None:
+                self.all_segments[saved["index"]]["ink"] = saved["ink"]
         for saved in state["texts"]:
             item = self.text_items[saved["index"]]
             item["pos"] = QPointF(saved["pos"])
@@ -6906,12 +7002,15 @@ class DrawingCanvas(QMainWindow):
                 p2 = self.transformed_point(seg["line"].p2(), center, scale=factor)
                 seg["line"] = QLineF(p1.x(), p1.y(), p2.x(), p2.y())
                 pen = QPen(seg["pen"])
-                if seg.get("style"):
+                if seg.get("style") or "ink" in seg:
                     # 钢笔/毛笔的宽度本来就是小数渐变，取整会把收笔的尖锋磨平
                     pen.setWidthF(max(0.5, pen.widthF() * factor))
                 else:
                     pen.setWidth(max(1, round(pen.width() * factor)))
                 seg["pen"] = pen
+                if "ink" in seg:
+                    seg["ink"] = tuple(max(.1, w * factor) for w in seg["ink"])
+                    pen.setWidthF(max(seg["ink"]))
         for item in self.text_items:
             if item["id"] in self.selected_ids:
                 item["pos"] = self.transformed_point(item["pos"], center, scale=factor)
@@ -7013,10 +7112,19 @@ class DrawingCanvas(QMainWindow):
         if not self.selected_ids:
             return
         self.push_undo(coalesce_key="selection_width")
+        ink_widths = {}
+        for seg in self.all_segments:
+            if seg["id"] in self.selected_ids and "ink" in seg:
+                ink_widths[seg["id"]] = max(ink_widths.get(seg["id"], .1), *seg["ink"])
         for seg in self.all_segments:
             if seg["id"] in self.selected_ids:
                 pen = QPen(seg["pen"])
-                pen.setWidth(max(1, width))
+                if "ink" in seg:
+                    factor = max(1, width) / ink_widths[seg["id"]]
+                    seg["ink"] = tuple(max(.1, w * factor) for w in seg["ink"])
+                    pen.setWidthF(max(seg["ink"]))
+                else:
+                    pen.setWidth(max(1, width))
                 seg["pen"] = pen
         for item in self.text_items:
             if item["id"] in self.selected_ids:
@@ -7063,7 +7171,7 @@ class DrawingCanvas(QMainWindow):
         很近；慢写会持续离开锚点。这样与智能识别开关无关——_hold_active 只在识别
         开启时才为真，而用户在识别关掉时照样会按住不动。
         """
-        now = time.perf_counter()
+        now = self._ink_timestamp if self._ink_timestamp is not None else time.perf_counter()
         anchor = self._speed_anchor
         if anchor is None:
             # 这一笔的第一个采样：立锚点、记时刻，还没有速度可算
@@ -7108,6 +7216,9 @@ class DrawingCanvas(QMainWindow):
         return width
 
     def add_smooth_segments(self, pos):
+        if self._live_ink is not None:
+            self._add_live_ink(pos)
+            return
         if self.last_point is None:
             self.last_point = pos
             return
@@ -7160,14 +7271,60 @@ class DrawingCanvas(QMainWindow):
                 previous = point
         self.last_point = pos
 
+    def _append_live_segment(self, start, end, w0, w1):
+        pen = QPen(self.pen_color, 1, Qt.PenStyle.SolidLine,
+                   Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+        pen.setWidthF(max(w0, w1))
+        segment = {"line": QLineF(start, end), "pen": pen, "id": self.current_stroke_id,
+                   "marker": False, "ink": (w0, w1)}
+        if self._stroke_style != "pen":
+            segment.update(style=self._stroke_style, options=dict(self._stroke_options))
+        self.all_segments.append(segment)
+        self.current_stroke_segments.append(segment)
+        self.current_stroke_widths.append(pen.widthF())
+        return segment
+
+    def _add_live_ink(self, pos):
+        live = self._live_ink
+        timestamp = self._ink_timestamp
+        if timestamp is None:
+            timestamp = time.perf_counter()
+        samples = live.add(pos, self.current_pressure, timestamp)
+        if not samples:
+            self.last_point = pos
+            return
+        for x0, y0, x1, y1, w0, w1, start, end in samples:
+            segment = self._append_live_segment(QPointF(x0, y0), QPointF(x1, y1), w0, w1)
+            live.tail.append((segment, w0, w1, start, end))
+        changed = []
+        for segment, w0, w1, start, end in live.tail:
+            widths = (live.tip_width(w0, start), live.tip_width(w1, end))
+            segment["ink"] = widths
+            segment["pen"].setWidthF(max(widths))
+            changed.append(segment)
+        while live.tail and live.tail[0][4] < live.length - live.taper:
+            live.tail.popleft()
+        cache = self._stroke_geometry_cache
+        if cache.source is self.all_segments:
+            cache.refresh_ink(self.all_segments, changed, GROUPED_STYLES, self.segment_ink_radius)
+        # Existing tail widths grow monotonically; their new bounds already
+        # cover the old ink. Include the whole tail to cover changing joins.
+        dirty = self.ink_dirty_rect(changed)
+        if not dirty.isEmpty():
+            self.update(dirty.toAlignedRect())
+        self._stroke_length = live.length
+        self.last_point = pos
+
     def ink_dirty_rect(self, segments, previous_mouse=None):
         """Only new/finished ink and old/new marker cursor can have changed."""
-        area = QRectF()
+        left, top, right, bottom = math.inf, math.inf, -math.inf, -math.inf
         for segment in segments:
             line = segment["line"]
             margin = self.segment_ink_radius(segment) + 2.0
-            bounds = QRectF(QPointF(line.p1()), QPointF(line.p2())).normalized()
-            area = area.united(bounds.adjusted(-margin, -margin, margin, margin))
+            x1, y1, x2, y2 = line.x1(), line.y1(), line.x2(), line.y2()
+            left, top = min(left, x1-margin, x2-margin), min(top, y1-margin, y2-margin)
+            right, bottom = max(right, x1+margin, x2+margin), max(bottom, y1+margin, y2+margin)
+        area = QRectF(left, top, right-left, bottom-top) if left != math.inf else QRectF()
         if self.draw_state == "MARKER":
             reach = max(3.0, float(self.marker_width)/2.0) + 3.0
             for point in (previous_mouse, self.mouse_pos):
@@ -7219,30 +7376,14 @@ class DrawingCanvas(QMainWindow):
         return QColor(self.pen_color)
 
     def _finish_stroke_style(self, stroke_id):
-        """抬笔时按笔形收尾：钢笔/毛笔出锋（尾部渐细），箭头笔补上箭头。"""
+        """实时笔锋已在移动中完成；抬笔只给箭头笔补上箭头。"""
         style = self._stroke_style
-        if style not in ("fountain", "brush", "arrow"):
+        if style != "arrow":
             return
         segments = self.current_stroke_segments
         if not segments or segments[0]["id"] != stroke_id:
             segments = [s for s in self.all_segments if s["id"] == stroke_id]
         if not segments:
-            return
-        if style in ("fountain", "brush"):
-            base = max(1.0, float(self.pen_width)) * (1.7 if style == "brush" else 1.0)
-            taper = base * (4.5 if style == "brush" else 2.5) * self._stroke_options.get("taper", 100) / 100.0
-            if taper <= 0:
-                return
-            travelled = 0.0
-            for seg in reversed(segments):
-                ratio = max(0.12, travelled / taper)
-                if ratio >= 1.0:
-                    break
-                pen = QPen(seg["pen"])
-                pen.setWidthF(round(max(0.6, pen.widthF() * ratio), 2))
-                seg["pen"] = pen
-                line = seg["line"]
-                travelled += math.hypot(line.dx(), line.dy())
             return
         # 箭头：方向取末端往回约 3 倍笔宽处，避免最后一两个像素的抖动把箭头拧歪
         last = segments[-1]
@@ -7273,6 +7414,8 @@ class DrawingCanvas(QMainWindow):
         style = seg.get("style")
         width = seg["pen"].widthF()
         options = seg.get("options", {})
+        if "ink" in seg:
+            return max(seg["ink"]) * .675
         if style == "calligraphy":
             return width * 1.25 * options.get("nib_aspect", 100) / 100.0 + max(1.0, width * 0.22) / 2.0
         return width * (options.get("glow_size", 300) / 200.0 if style == "neon" else 0.5)
@@ -7300,9 +7443,12 @@ class DrawingCanvas(QMainWindow):
         if segments is not self.all_segments:
             return self._draw_segments_uncached(painter, segments, clip)
         self._stroke_geometry_cache.sync(segments, GROUPED_STYLES, self.segment_ink_radius)
-        for command in self._stroke_geometry_cache.visible_commands(clip):
+        for command, ink in self._stroke_geometry_cache.paint_commands(clip):
             segment = command.segment
             style = segment.get("style")
+            if ink is not None:
+                painter.fillPath(ink_outline(ink), segment["pen"].color())
+                continue
             if command.path is None:
                 if style == "calligraphy":
                     self._draw_nib_segment(painter, segment)
@@ -7333,9 +7479,12 @@ class DrawingCanvas(QMainWindow):
         """
         # 多指事件交错到达，一笔的段不一定相邻。按首次落墨顺序合成整笔，
         # 避免每次换手指都重置虚线相位、在荧光笔接缝处重复叠色。
-        grouped = {}
+        grouped, ink_groups = {}, {}
         for seg in segments:
-            if seg.get("marker") or seg.get("style") in GROUPED_STYLES:
+            if "ink" in seg:
+                key = (seg["id"], seg["pen"].color().rgba())
+                ink_groups.setdefault(key, []).append(seg)
+            elif seg.get("marker") or seg.get("style") in GROUPED_STYLES:
                 key = (seg["id"], seg.get("style"), bool(seg.get("marker")))
                 grouped.setdefault(key, []).append(seg)
         index = 0
@@ -7344,6 +7493,13 @@ class DrawingCanvas(QMainWindow):
             seg = segments[index]
             style = seg.get("style")
             marker = bool(seg.get("marker"))
+            if "ink" in seg:
+                index += 1
+                key = (seg["id"], seg["pen"].color().rgba())
+                ink = ink_groups.pop(key, None)
+                if ink and (clip is None or any(self._segment_visible(part, clip) for part in ink)):
+                    painter.fillPath(ink_outline(ink), seg["pen"].color())
+                continue
             if not marker and style not in GROUPED_STYLES:
                 if clip is not None and not self._segment_visible(seg, clip):
                     index += 1
@@ -7437,7 +7593,12 @@ class DrawingCanvas(QMainWindow):
             textured = QPen(pen)
             # SVG 生成器不支持纹理画刷（导出成黑块或空白），矢量导出一律退回纯色
             if engine is None or engine.type() != QPaintEngine.Type.SVG:
-                textured.setBrush(QBrush(style_texture(style, color, options)))
+                brush = QBrush(style_texture(style, color, options))
+                if style == "chalk" and options.get("texture_version") == 2:
+                    # Small pores follow the pen width, then the canvas transform.
+                    scale = max(.5, min(1.5, width / 12.0))
+                    brush.setTransform(QTransform.fromScale(scale, scale))
+                textured.setBrush(brush)
             else:
                 flat = QColor(color)
                 flat.setAlpha(round(options.get("opacity", 86) * 2.55 * color.alphaF()))
@@ -8708,7 +8869,8 @@ class DrawingCanvas(QMainWindow):
                 painter.setPen(QPen(QColor(0, 255, 255, 200), 2))
                 painter.setBrush(QColor(0, 255, 255, 30))
                 painter.drawEllipse(self.mouse_pos, r, r)
-            if self.draw_state == "MARKER":
+            self.palm_eraser.paint(painter)
+            if self.draw_state == "MARKER" and self.palm_eraser.cursor is None:
                 r = max(3, int(self.marker_width / 2))
                 preview_color = QColor(self.marker_color)
                 preview_color.setAlpha(max(10, min(255, self.marker_alpha)))
@@ -8733,6 +8895,7 @@ class DrawingCanvas(QMainWindow):
     def mousePressEvent(self, event):
         # 画布上的一次左键点击先收起所有临时子菜单；本次事件继续进入
         # 正常绘图/选择路径，不要求用户再点一次才能落墨。
+        self._ink_timestamp = event_time(event)
         if self.panel and event.button() == Qt.MouseButton.LeftButton:
             self.panel.show_only_sub(None)
         if self.is_roaming:
@@ -8907,9 +9070,33 @@ class DrawingCanvas(QMainWindow):
             track_event("erase_start", eraser_type=self.eraser_type, size=self.eraser_size)
             self.execute_erase(pos)
 
+    def tabletEvent(self, event):
+        """Keep native pen pressure/timestamps, avoiding mouse synthesis."""
+        kinds = {QEvent.Type.TabletPress: QEvent.Type.MouseButtonPress,
+                 QEvent.Type.TabletMove: QEvent.Type.MouseMove,
+                 QEvent.Type.TabletRelease: QEvent.Type.MouseButtonRelease}
+        kind = kinds.get(event.type())
+        if kind is None:
+            event.accept()
+            return
+        self._native_pen_devices.add(event.pointingDevice().systemId())
+        proxy = QMouseEvent(kind, event.position(), event.globalPosition(), event.button(), event.buttons(), event.modifiers())
+        proxy.timestamp = event.timestamp
+        proxy._ink_pressure = self.current_pressure if kind == QEvent.Type.MouseButtonRelease else event.pressure()
+        self._tablet_forwarding = True
+        try:
+            handler = {QEvent.Type.MouseButtonPress: self.mousePressEvent,
+                       QEvent.Type.MouseMove: self.mouseMoveEvent,
+                       QEvent.Type.MouseButtonRelease: self.mouseReleaseEvent}[kind]
+            handler(proxy)
+        finally:
+            self._tablet_forwarding = False
+        event.accept()
+
     @teaching_spotlight_move
     @teaching_magnifier_move
     def mouseMoveEvent(self, event):
+        self._ink_timestamp = event_time(event)
         if self._touch_synthesized(event):
             return
         if self.is_roaming:
@@ -9012,7 +9199,8 @@ class DrawingCanvas(QMainWindow):
         elif self.is_drawing_mode and self.draw_state == "ERASER" and (event.buttons() & Qt.MouseButton.LeftButton):
             self.execute_erase_path(pos)
         if self.is_drawing_mode and self.draw_state in ("PEN", "MARKER") and not self.aids:
-            self.repaint_ink(self.all_segments[first_new_segment:], previous_mouse)
+            if self._live_ink is None:
+                self.repaint_ink(self.all_segments[first_new_segment:], previous_mouse)
         elif self.is_drawing_mode and self.draw_state == "ERASER" and not self.aids:
             reach = self.eraser_size / 2.0 + 3.0
             for point in (previous_mouse, self.mouse_pos):
@@ -9107,6 +9295,8 @@ class DrawingCanvas(QMainWindow):
 
     @measurement_drag
     def mouseReleaseEvent(self, event):
+        self._ink_timestamp = event_time(event)
+        pos = self.to_document(event.position())
         if self.is_roaming:
             if self._touch_synthesized(event) or event.button() != Qt.MouseButton.LeftButton:
                 return
@@ -9175,6 +9365,9 @@ class DrawingCanvas(QMainWindow):
                 self.text_drag_rect = None
             # 抬笔＝明确表示「就要这条手绘」，此处不做任何识别，只把停笔计时收掉。
             # 想要标准图形的话，画完最后一点后把笔停在原地别抬即可（见 _tick_smart_hold）。
+            if (self.draw_state in ("PEN", "MARKER") and self.last_point is not None
+                    and pos != self.last_point):
+                self.add_smooth_segments(pos)
             self._cancel_smart_recognition(drop_pending=True)
             # 笔画按「完成时间」入栈；其余操作（擦除/选择变换/图形/文字）仍走整页快照
             handled = self._finish_pointer_stroke()
@@ -9225,12 +9418,19 @@ class DrawingCanvas(QMainWindow):
 
     def event(self, ev):
         kind = ev.type()
+        palm = getattr(self, "palm_eraser", None)
+        if palm is not None:
+            if kind in (QEvent.Type.TabletPress, QEvent.Type.TabletRelease):
+                palm.pen_event(kind)
+            elif kind in (QEvent.Type.Hide, QEvent.Type.WindowDeactivate, QEvent.Type.FocusOut):
+                palm.cancel()
         if kind in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd):
             if self._handle_touch(ev):
                 ev.accept()
                 return True
             return False        # 不接受 → Qt 用主接触点合成鼠标事件，单指路径照旧
         if kind == QEvent.Type.TouchCancel:
+            palm_owned = palm.cancel(sequence_ended=True) if palm is not None else False
             self._cancel_teaching_roam()
             self._board_gesture.clear()
             self._pan_point = None
@@ -9241,7 +9441,7 @@ class DrawingCanvas(QMainWindow):
             self._discard_teaching_operation(self._teaching_stroke_operation)
             self._teaching_stroke_operation = None
             self._discard_teaching_recognition(self._take_teaching_recognition())
-            if self._pointer_slots:
+            if self._pointer_slots or palm_owned:
                 self._cancel_all_pointers()
                 ev.accept()
                 return True
@@ -9257,6 +9457,10 @@ class DrawingCanvas(QMainWindow):
         return handled
 
     def _dispatch_touch(self, ev):
+        if not self.is_roaming and ev.type() == QEvent.Type.TouchBegin and ev.points():
+            self.consume_page_pen_return()
+        if self.palm_eraser.handle(ev):
+            return True
         if self.is_roaming:
             self._touch_owns_input = True
             self._pan_point = None
@@ -9290,8 +9494,6 @@ class DrawingCanvas(QMainWindow):
                 self._cancel_teaching_roam()
                 raise
             return True
-        if ev.type() == QEvent.Type.TouchBegin and ev.points():
-            self.consume_page_pen_return()
         if not self.is_drawing_mode or self.draw_state not in self.TOUCH_TOOLS:
             return False
         if not self.smart_multitouch_enabled:
@@ -9313,13 +9515,13 @@ class DrawingCanvas(QMainWindow):
             state = point.state()
             pos = self.to_document(point.position())
             if state == QEventPoint.State.Pressed:
-                self._pointer_press(key, pos, point.pressure())
+                self._pointer_press(key, pos, point.pressure(), event_time(ev))
                 touched = True
             elif state == QEventPoint.State.Updated:
-                self._pointer_move(key, pos, point.pressure())
+                self._pointer_move(key, pos, point.pressure(), event_time(ev))
                 touched = True
             elif state == QEventPoint.State.Released:
-                self._pointer_release(key, pos)
+                self._pointer_release(key, pos, event_time(ev))
                 touched = True
             # Stationary：手指没动，不落墨也不重置停笔计时（停住才能定形）
         if touched:
@@ -9367,6 +9569,7 @@ class DrawingCanvas(QMainWindow):
         self.current_stroke_segments = []
         self.last_point = None
         self.last_erase_point = None
+        self._live_ink = None
         self._stroke_uses_delta = False
         self.pending_undo = None
         self._mouse_stroke_since = None
@@ -9410,6 +9613,16 @@ class DrawingCanvas(QMainWindow):
         只在多指已经接管时才拦：单指书写正是靠这套合成的鼠标事件驱动的，
         无条件丢弃会让单指彻底画不出来。
         """
+        if not self._tablet_forwarding:
+            try:
+                device = event.pointingDevice()
+                if (device.type() in (QInputDevice.DeviceType.Stylus, QInputDevice.DeviceType.Airbrush)
+                        and device.systemId() in self._native_pen_devices):
+                    return True
+            except AttributeError:
+                pass
+        if self.palm_eraser.suppresses_mouse(event):
+            return True
         if not self._touch_owns_input:
             return False
         try:
@@ -9423,11 +9636,12 @@ class DrawingCanvas(QMainWindow):
             return False
         return True
 
-    def _pointer_press(self, key, pos, pressure):
+    def _pointer_press(self, key, pos, pressure, timestamp=None):
         # 多指第一触也收起临时子菜单，与鼠标 mousePressEvent 对称
         if self.panel:
             self.panel.show_only_sub(None)
         with self._pointer_scope(key):
+            self._ink_timestamp = timestamp
             self.current_pressure = max(0.05, float(pressure) or 1.0)
             self._cancel_smart_recognition(drop_pending=True)
             self._begin_stroke(pos)
@@ -9439,14 +9653,15 @@ class DrawingCanvas(QMainWindow):
         else:
             track_event("stroke_start", color=self.pen_color.name(), width=self.pen_width, touch=True)
 
-    def _pointer_move(self, key, pos, pressure):
+    def _pointer_move(self, key, pos, pressure, timestamp=None):
         if key not in self._pointer_slots:
             # 没收到 Pressed 就来了 Updated（抢到事件流中段）：就地补一次落笔
-            self._pointer_press(key, pos, pressure)
+            self._pointer_press(key, pos, pressure, timestamp)
             return
         first_new_segment = len(self.all_segments)
         previous_mouse = self.mouse_pos
         with self._pointer_scope(key):
+            self._ink_timestamp = timestamp
             self.current_pressure = max(0.05, float(pressure) or 1.0)
             if self.last_point is None:
                 # 上一笔刚被停笔定形而手指没抬：就地另起一笔，书写不中断
@@ -9456,15 +9671,18 @@ class DrawingCanvas(QMainWindow):
                 self.current_stroke_points.append(QPointF(pos))
                 self.add_smooth_segments(pos)
                 self._track_smart_hold(pos)
+            live_ink = self._live_ink is not None
         self.mouse_pos = pos
-        self.repaint_ink(self.all_segments[first_new_segment:], previous_mouse)
+        if not live_ink:
+            self.repaint_ink(self.all_segments[first_new_segment:], previous_mouse)
 
-    def _pointer_release(self, key, pos):
+    def _pointer_release(self, key, pos, timestamp=None):
         if key not in self._pointer_slots:
             return
         recognition = None
         try:
             with self._pointer_scope(key):
+                self._ink_timestamp = timestamp
                 recognition = self._take_teaching_recognition()
                 if self.last_point is not None and pos != self.last_point:
                     self.current_stroke_points.append(QPointF(pos))
@@ -9490,6 +9708,7 @@ class DrawingCanvas(QMainWindow):
         不回滚已经画上去的笔迹——用户看得见它，静默抹掉比留下更让人困惑；
         入栈之后一次撤销就能去掉。
         """
+        self._finish_erase()
         for key in list(self._pointer_slots):
             with self._pointer_scope(key):
                 self._discard_teaching_operation(self._teaching_stroke_operation)
@@ -10082,6 +10301,10 @@ class ControlPanel(QWidget):
         self._toolbar_collapsed = False
         self.ui_radius = self.RADIUS_DEFAULT
         self.ui_opacity = 100           # 百分比；作用于浮窗，不作用于画布（否则墨迹跟着淡）
+        self.toolbar_material = "frost"
+        self.geometry_lab = None
+        self.geometry_window = None
+        self.dual_board_window = None
         self.submenu_animations_enabled = True
         self.calculator_history_retention = "session"
         self.calculator_last_mode = "basic"
@@ -10124,6 +10347,8 @@ class ControlPanel(QWidget):
             self._release_notes_allowed, self)
         result_path = os.path.join(DATA_DIR, "update-result.json")
         try:
+            if context.embedded:
+                raise OSError("Embedded board does not consume update receipts")
             with open(result_path, encoding="utf-8-sig") as result_file:
                 result = json.load(result_file)
             if result.get("status") in ("starting", "success") and parse_version(result.get("version")) == parse_version(APP_VERSION):
@@ -10151,7 +10376,8 @@ class ControlPanel(QWidget):
         self.background_requested.connect(self.close_to_background, Qt.ConnectionType.QueuedConnection)
 
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        from toolbar_materials import prepare_material_window
+        prepare_material_window(self)
         # 接受把 .msd / .json 项目文件拖到主面板直接打开
         self.setAcceptDrops(True)
 
@@ -10429,9 +10655,6 @@ class ControlPanel(QWidget):
         # 文字面板开着时盯屏幕键盘：只在面板打开期间跑（见 _request_keyboard）
         self._keyboard_watch = QTimer(self)
         self._keyboard_watch.timeout.connect(self._keyboard_watch_tick)
-        self._keyboard_fallback_timer = QTimer(self)
-        self._keyboard_fallback_timer.setSingleShot(True)
-        self._keyboard_fallback_timer.timeout.connect(self._keyboard_escalate)
         self._keyboard_confirm_timer = QTimer(self)
         self._keyboard_confirm_timer.setSingleShot(True)
         self._keyboard_confirm_timer.timeout.connect(self._keyboard_confirm)
@@ -10440,7 +10663,10 @@ class ControlPanel(QWidget):
         self._keyboard_launch_until = 0.0
         self._keyboard_dismiss_until = 0.0
         self._keyboard_dismiss_backends = ()
-        self._keyboard_keeper = None
+        self._keyboard_keeper = self._keyboard_initial_backend = None
+        self._keyboard_was_seen = False
+        self._keyboard_tried = ()
+        self._keyboard_target = None
         self._resize_to_content()
         self.timer = QTimer(self); self.timer.timeout.connect(self.heartbeat_refresh)
         if self.runtime_context.ui_active:
@@ -10469,7 +10695,11 @@ class ControlPanel(QWidget):
         self.classisland = ClassIslandIntegration(self,
             path=os.path.join(self.runtime_context.paths.data_dir if self.runtime_context.paths.practice else DATA_DIR,
                               "classisland-private.json"),
-            enabled=not self.runtime_context.paths.practice)
+            enabled=not self.runtime_context.paths.practice and not context.embedded)
+        from automation_integration import AutomationIntegration
+        self.automation = AutomationIntegration(self,
+            path=os.path.join(self.runtime_context.paths.data_dir if self.runtime_context.paths.practice else DATA_DIR,
+                              "automation-private.json"))
         self.software_guard.mode_authorizer = lambda _target, _mode: self.classisland.authorize("annotation")
         self.ocr_bundle_dir = ""
         self.ocr_enabled = False
@@ -10489,6 +10719,8 @@ class ControlPanel(QWidget):
             self.persistence_health.failure(component, error)
         # 禁用默认的关闭即退出行为
         QApplication.instance().setQuitOnLastWindowClosed(False)
+        from system_input import install
+        self.system_input = install(self)
 
     def radius_tokens(self):
         """把「圆角」这一个用户可调值派生成样式表要用的一组半径。
@@ -10514,6 +10746,9 @@ class ControlPanel(QWidget):
         t = self.theme
         border = t.get("border", t["accent"])
         rad = self.radius_tokens()
+        # Set base palettes before QSS. Changing a window palette after QSS
+        # can restore its children's previously polished colours in Qt.
+        self._apply_color_scheme_controls()
         stylesheet = f"""
             QWidget#MainFrame {{ background-color: {t["frame"]}; border-radius: {rad["frame"]}px; border: 2px solid {border}; }}
             /* 普通按钮恢复紧凑高度：min-height 会和上下 padding【相加】，之前写成
@@ -10535,7 +10770,7 @@ class ControlPanel(QWidget):
             QPushButton#IconBtn {{ min-width: {TOUCH_MIN_BUTTON}px; max-width: {TOUCH_MIN_BUTTON}px; min-height: {TOUCH_MIN_BUTTON}px; max-height: {TOUCH_MIN_BUTTON}px; padding: 0px; margin: 1px; }}
             QPushButton#IconBtnActive {{ min-width: {TOUCH_MIN_BUTTON}px; max-width: {TOUCH_MIN_BUTTON}px; min-height: {TOUCH_MIN_BUTTON}px; max-height: {TOUCH_MIN_BUTTON}px; padding: 0px; margin: 1px; background-color: {t["accent"]}; }}
             QCheckBox {{ color: {t["text"]}; background: transparent; spacing: 6px; padding: 4px 0px; }}
-            QLabel {{ color: {t["label"]}; font-size: 11px; padding: 2px; }}
+            QLabel {{ color: {t["text"]}; font-size: 11px; padding: 2px; }}
             QLabel#TimerDisplay {{ font-size: 26px; font-weight: bold; color: {t["accent"]}; font-family: Consolas, "Microsoft YaHei"; padding: 2px 6px; }}
             QLabel#MiniTimer {{ background-color: {t["frame"]}; border: 2px solid {t["accent"]}; border-radius: {rad["mini"]}px; font-size: 20px; font-weight: bold; color: {t["accent"]}; font-family: Consolas, "Microsoft YaHei"; padding: 5px 16px; }}
             QLabel#SettingsSection {{ color: {t["accent"]}; font-size: 12px; font-weight: bold; padding: 6px 2px 2px 2px; }}
@@ -10567,6 +10802,19 @@ class ControlPanel(QWidget):
             QWidget#SettingsContent QLabel#SettingsHint {{
                 color: {t["text"]}; font-size: 12px; padding: 0px 2px 4px 2px;
             }}
+            QWidget#GeometryLab QLabel {{ color: {t["text"]}; font-size: 12px; }}
+            QWidget#GeometryLab QWidget#GeometryControlsPage {{ background-color: {t["panel"]}; }}
+            QWidget#GeometryLab QTabWidget,
+            QWidget#GeometryLab QTabBar,
+            QWidget#GeometryLab QWidget#GeometryControlsViewport,
+            QWidget#GeometryLab QScrollArea#GeometryControlsScroll {{ background-color: {t["panel"]}; border: none; }}
+            QWidget#GeometryLab QTabWidget::pane {{ background: {t["panel"]}; border: none; }}
+            QWidget#GeometryLab QTabBar::tab {{ background: {t["button"]}; color: {t["text"]}; padding: 7px; }}
+            QWidget#GeometryLab QTabBar::tab:selected {{ background: {t["panel"]}; }}
+            QWidget#GeometryLab QToolButton {{ background-color: {t["button"]}; color: {t["text"]}; border: 1px solid {border}; border-radius: 4px; padding: 4px; }}
+            QWidget#GeometryLab QToolButton:hover {{ background-color: {t["button_hover"]}; }}
+            QWidget#GeometryLab QCheckBox {{ color: {t["text"]}; }}
+            QWidget#GeometryLab QDoubleSpinBox {{ background: {t["panel"]}; color: {t["text"]}; min-height: 26px; border: 1px solid {border}; }}
             QWidget#TeachingSurface {{ background-color: {t["panel"]}; color: {t["text"]}; }}
             QDialog#UpdateHistory {{ background-color: {t["panel"]}; color: {t["text"]}; }}
             QTextBrowser#ReleaseNotesBrowser {{ background-color: {t["panel"]}; color: {t["text"]}; border: 1px solid {border}; padding: 6px; }}
@@ -10600,40 +10848,33 @@ class ControlPanel(QWidget):
             QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0px; }}
             QScrollBar::handle:vertical {{ background: {t["button_hover"]}; border-radius: 5px; min-height: 30px; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
             QListWidget {{ background-color: {t["panel"]}; color: {t["text"]}; border: none; }}
             QColorDialog QPushButton, QColorDialog QLabel {{ font-size: 12px; }}
         """ + controls_stylesheet(t) + self.color_scheme_stylesheet()
         # Qt repolishes every descendant even when the same QSS is assigned.
         # Startup reapplies appearance after the canvas and settings are ready.
-        if self.styleSheet() != stylesheet:
-            self.setStyleSheet(stylesheet)
-        palette = theme_palette(t)
-        if self.palette() != palette:
-            self.setPalette(palette)
+        apply_theme_stylesheet(self, stylesheet)
         if self.teaching_presenter is not None:
-            self.teaching_presenter.controller.setStyleSheet(self.styleSheet())
             self.teaching_presenter.controller.setPalette(self.palette())
+            apply_theme_stylesheet(self.teaching_presenter.controller, stylesheet)
         # 子菜单浮窗/选中面板/迷你计时器是独立顶层窗口，主面板的样式表覆盖不到，需各自下发
         for floating in (getattr(self, "menu_panel", None), getattr(self, "select_panel", None),
                          getattr(self, "mini_timer", None), getattr(self, "calc_panel", None),
                          getattr(self, "roster_panel", None), getattr(self, "thumbnail_panel", None),
-                         getattr(self, "text_panel", None), getattr(self, "settings_panel", None)):
-            if floating is not None and floating.styleSheet() != stylesheet:
-                floating.setStyleSheet(self.styleSheet())
+                         getattr(self, "text_panel", None), getattr(self, "settings_panel", None),
+                         getattr(self, "geometry_window", None)):
+            if floating is not None:
+                apply_theme_stylesheet(floating, stylesheet)
         if getattr(self, "pen_defaults_editor", None) is not None:
             self.pen_defaults_editor.apply_theme(t)
         if getattr(self, "software_guard", None) is not None:
             self.software_guard.apply_theme()
         if getattr(self, "ppt", None) is not None:
             self.ppt.apply_theme()
-        self._apply_color_scheme_controls()
         # repaint_ui_icons below also applies the split-window theme.
         if hasattr(self, "btn_clear"):
             self.btn_clear.setStyleSheet(f"color: {t['clear']};")
-        if hasattr(self, "label_w"):
-            # 不能写死 color: white。亮色主题的 .Sub 背景是 #edf2f7，白字白底实测
-            # 对比度只有 1.13——这一行标签在亮色主题下等于消失了。跟着主题的 label 色走。
-            self.label_w.setStyleSheet(f"color: {t['label']}; font-weight: bold;")
         if hasattr(self, "btn_theme"):
             # Light mode → offer dark; dark mode → offer light.
             self.btn_theme.setText(tr("dark_theme") if self.theme_name == "light" else tr("light_theme"))
@@ -10667,18 +10908,20 @@ class ControlPanel(QWidget):
     def _apply_color_scheme_controls(self):
         windows = [self] + [getattr(self, name, None) for name in (
             "menu_panel", "select_panel", "mini_timer", "calc_panel", "roster_panel",
-            "thumbnail_panel", "text_panel", "settings_panel", "toolbar_window", "logo_window")]
+            "thumbnail_panel", "text_panel", "settings_panel", "toolbar_window", "logo_window", "geometry_window")]
         toolbar = getattr(self, "toolbar_window", None)
         logo = getattr(self, "logo_window", None)
         if logo is not None:
-            logo.logo_btn.setStyleSheet(self.color_scheme_stylesheet())
+            logo.logo_btn.setStyleSheet(self.color_scheme_stylesheet() + "QPushButton#LogoButton { background: transparent; }")
         if toolbar is not None:
             # Child QSS survives ToolbarWindow's internal size/theme reapplication.
-            toolbar.main_frame.setStyleSheet(self.color_scheme_stylesheet())
+            toolbar.main_frame.setStyleSheet(self.color_scheme_stylesheet() + "QFrame#MainFrame { background: transparent; } QToolButton#IconBtn { background: transparent; }")
         for window in windows:
             if window is None:
                 continue
-            window.setPalette(theme_palette(self.theme))
+            palette = theme_palette(self.theme)
+            if window.palette() != palette:
+                window.setPalette(palette)
             for combo in window.findChildren(QComboBox):
                 apply_combo_theme(combo, self.theme)
             for button in window.findChildren(QPushButton) + window.findChildren(QToolButton):
@@ -10692,6 +10935,9 @@ class ControlPanel(QWidget):
         navigation = getattr(self, "settings_navigation", None)
         if navigation is not None:
             navigation.set_theme(self.theme)
+        palm_settings = getattr(self, "palm_eraser_settings", None)
+        if palm_settings is not None:
+            palm_settings.apply_theme(self.theme)
 
     def _apply_mode_button_theme(self):
         if not hasattr(self, "btn_mode"):
@@ -11171,6 +11417,7 @@ class ControlPanel(QWidget):
         row.setSpacing(0)
 
         self.rail_new = QToolButton()
+        self.rail_new.setObjectName('PageRailStart')
         self.rail_new.setText("+")
         self.rail_new.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.rail_new.clicked.connect(self.new_whiteboard_page)
@@ -11183,11 +11430,22 @@ class ControlPanel(QWidget):
         self.rail_count.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.rail_count.clicked.connect(self.toggle_thumbnail_panel)
         self.rail_next = QToolButton()
+        self.rail_next.setObjectName('PageRailEnd' if self.runtime_context.embedded else 'PageRailNext')
         self.rail_next.setText(tr("next"))
         self.rail_next.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
         self.rail_next.clicked.connect(lambda: self.switch_whiteboard_page(1))
         for button in (self.rail_new, self.rail_prev, self.rail_count, self.rail_next):
             row.addWidget(button)
+        self.rail_dual = QToolButton()
+        self.rail_dual.setObjectName('PageRailEnd')
+        self.rail_dual.setText(tr("dual_entry"))
+        self.rail_dual.setAccessibleName(tr("dual_title"))
+        self.rail_dual.setToolTip(tr("dual_title"))
+        self.rail_dual.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.rail_dual.clicked.connect(self.open_dual_board)
+        # Each student's existing whiteboard/close button returns to the host.
+        self.rail_dual.setVisible(not self.runtime_context.embedded)
+        row.addWidget(self.rail_dual)
         self.page_rail.hide()
 
     def _position_page_rail(self):
@@ -11195,12 +11453,19 @@ class ControlPanel(QWidget):
         rail = getattr(self, "page_rail", None)
         if rail is None:
             return
-        rail.adjustSize()
         rail._geometry_owner = self
         canvas = getattr(self, "canvas", None)
         rail._geometry_anchor = canvas if canvas is not None else self
         area = toolbar_windows._available_rect(rail)
         margin = 16
+        for button in (self.rail_prev, self.rail_next):
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
+            button.setToolTip(button.text())
+            button.setAccessibleName(button.text())
+        if rail.sizeHint().width() > area.width() - margin * 2:
+            for button in (self.rail_prev, self.rail_next):
+                button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        rail.adjustSize()
         x = area.right() - rail.width() - margin + 1
         y = area.bottom() - rail.height() - margin + 1
         x, y = max(area.left(), x), max(area.top(), y)
@@ -11267,8 +11532,8 @@ class ControlPanel(QWidget):
             }}
         """)
         rail.setStyleSheet(rail.styleSheet() + """
-            QToolButton:first-child { border-top-left-radius: 24px; border-bottom-left-radius: 24px; font-size: 22px; min-width: 46px; }
-            QToolButton:last-child { border-top-right-radius: 24px; border-bottom-right-radius: 24px; border-right: none; }
+            QToolButton#PageRailStart { border-top-left-radius: 24px; border-bottom-left-radius: 24px; font-size: 22px; min-width: 46px; }
+            QToolButton#PageRailEnd { border-top-right-radius: 24px; border-bottom-right-radius: 24px; border-right: none; }
         """)
         arrow = "#f4f7f4" if black_board else "#1c2420"
         from ui_icons import make_ui_icon
@@ -11558,6 +11823,8 @@ class ControlPanel(QWidget):
         # 名为「第 1 页」的误导性整屏截图缩略图，直到重启程序。
         if not self.canvas.whiteboard_mode:
             self.close_thumbnail_panel()
+            if self.dual_board_window is not None:
+                self.dual_board_window.hide()
         self.sync_icon_buttons()
         self.refresh_page_thumbnails()
 
@@ -11806,8 +12073,7 @@ class ControlPanel(QWidget):
 
         # 粗细调节 (滑轨+箭头回归)
         self.label_w = QLabel(trf("width_value", value=4))
-        # 颜色交给 apply_theme() 统一下发，这里不写死——写死成白色时亮色主题下白字白底
-        self.label_w.setStyleSheet(f"color: {self.theme['label']}; font-weight: bold;")
+        self.label_w.setStyleSheet("font-weight: bold;")
         self.draw_sub_layout.addWidget(self.label_w)
         self.pen_width_row = QWidget()
         s_row = QHBoxLayout(self.pen_width_row); s_row.setSpacing(2)
@@ -12061,6 +12327,7 @@ class ControlPanel(QWidget):
     def setup_tools_sub(self):
         self.tools_sub_layout.addWidget(QLabel(tr("tools")))
         items = [
+            (tr("geometry_title"), self.open_geometry_lab),
             (tr("calculator"), self.open_calculator),
             (tr("roster"), self.open_roster_panel),
             (tr("aids"), self.open_aid_menu),
@@ -12092,6 +12359,55 @@ class ControlPanel(QWidget):
                 LOGGER.warning("Offline teaching resources are unavailable")
                 return None
         return self.teaching_coordinator
+
+    def open_geometry_lab(self):
+        from geometry_lab import GeometryLab
+        self.show_only_sub(None)
+        if self.geometry_lab is None:
+            self.geometry_window, layout = self._make_tool_window(tr("geometry_title"))
+            self.geometry_window.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
+            self.geometry_lab = GeometryLab(self.geometry_window, validate_path=runtime_file_path)
+            layout.addWidget(self.geometry_lab)
+            area = self.screen_geometry(self) or QApplication.primaryScreen().availableGeometry()
+            self.geometry_window.resize(min(1120, area.width()), min(760, area.height()))
+            self.geometry_window.move(area.center()-self.geometry_window.rect().center())
+        self.geometry_window.show()
+        self.raise_floating(self.geometry_window)
+        return True
+
+    def open_dual_board(self):
+        return self.set_dual_board_enabled(True)
+
+    def set_dual_board_enabled(self, enabled):
+        if not enabled:
+            if self.dual_board_window is not None:
+                self.dual_board_window.hide()
+            return True
+        if self.canvas is None or self.ppt is not None and self.ppt.active:
+            return False
+        if not self.classisland.authorize("annotation"):
+            return False
+        self.show_only_sub(None)
+        self.canvas.finish_active_ink()
+        if not self.canvas.whiteboard_mode:
+            self.toggle_whiteboard()
+        if not self.canvas.whiteboard_mode:
+            return False
+        practice = getattr(self, "_dual_practice", None)
+        with practice.opening() if practice is not None else contextlib.nullcontext():
+            if self.dual_board_window is None:
+                from dual_whiteboard import DualBoardWindow
+                root = self.runtime_context.paths.data_dir if self.runtime_context.paths.practice else DATA_DIR
+                path = practice.path if practice is not None else os.path.join(root, "dual-whiteboard.json")
+                self.dual_board_window = DualBoardWindow(path, owner=self, validate_path=runtime_file_path)
+                self.lifecycle.register_tool_window(self.dual_board_window)
+                if practice is not None:
+                    practice.attach(self.dual_board_window)
+            area = self.screen_geometry(self.canvas) or QApplication.primaryScreen().availableGeometry()
+            self.dual_board_window.setGeometry(area.adjusted(4,4,-4,-4))
+            self.dual_board_window.show()
+            self.raise_floating(self.dual_board_window)
+        return True
 
     def open_teaching_center(self):
         if self.runtime_context.paths.practice:
@@ -13846,6 +14162,7 @@ class ControlPanel(QWidget):
         self.sync_canvas_input_mode()
         self.btn_mode.setText(tr("canvas_roam" if cv.board_view_active else "mouse"))
         self._apply_mode_button_theme()
+        self.apply_window_opacity()
         track_event("mode_changed", drawing_mode=enabled)
         self.bind_topmost_stack()
         if enabled and cv.draw_state == "LASER":
@@ -14187,7 +14504,7 @@ class ControlPanel(QWidget):
             owner = int(self.canvas.winId())
             self.sync_canvas_input_mode()
             panel_hwnd = int(self.winId())
-            floating_hwnds = tuple(int(w.winId()) for w in floatings)
+            floating_hwnds = tuple(int(w.winId()) for w in canvas_owned_windows(self, floatings))
             key = (owner, panel_hwnd) + floating_hwnds
             if key != getattr(self, "_bound_key", None):
                 set_window_owner(panel_hwnd, owner)
@@ -14302,7 +14619,7 @@ class ControlPanel(QWidget):
         # Keep navigation stable while switching between short and long pages.
         # 记下「不受限时想要多高」。重新摆位时不能拿 panel.height() 再算一遍：那时
         # 窗口可能已经被上一次让位压矮了，再算就只会更矮，越摆越小收不回来。
-        self._settings_want_height = 680
+        self._settings_want_height = 760
         self.place_settings_panel()
         panel.show()
         self.apply_window_opacity()      # 新建的窗口要立刻套上当前透明度
@@ -14312,50 +14629,41 @@ class ControlPanel(QWidget):
         self.maybe_show_teaching_context_hint("interface.settings")
 
     def place_settings_panel(self):
-        """把设置页摆到「不压住主面板」的落点上，可以反复调。
-
-        避着主面板弹，跟子菜单一个规矩：贴着「设置」那颗键、开在主面板旁边。
-        原先是屏幕居中，而主面板常停在屏幕中间偏左，于是设置页有一大块压在主面板
-        身上——被压住的那半边点下去是主面板在收事件，用户看到的就是「点不动」。
-        不改窗口层级来解决：设置页和主面板都是置顶的 Tool 窗口，靠 owner 关系去争
-        高低实测会被心跳里的重绑带着一起隐藏（比原来的毛病更严重）。摆开就不必争。
-        让位可能要压矮窗口（比如横版主面板停在屏幕中间高度时上下都塞不满），所以
-        高度由 _dodge_main_panel 定，这里用它给的值——矮一点只是多滚两下。
-        """
+        """Keep a readable settings window, avoiding toolbars only at full size."""
+        from popup_placement import centered_geometry
         panel = getattr(self, "settings_panel", None)
         if panel is None:
             return
-        want = int(getattr(self, "_settings_want_height", 0) or panel.height())
         screen = self.screen_geometry(self) or QApplication.primaryScreen().availableGeometry()
-        cap = int(screen.height() * 0.88)
-        panel.setMaximumHeight(cap)
-        # Re-evaluate when the toolbar moves to another display, not only on open.
-        compact = screen.width() < 1100
-        self.settings_navigation.set_compact(compact)
-        self._settings_want_width = 360 if compact else 640
-        width_cap = max(280, min(640, int(screen.width() * 0.92)))
-        panel.setFixedWidth(min(width_cap, self._settings_want_width))
-        want = min(want, cap)
-        x, y, height = self._dodge_main_panel(panel.width(), want, gap=8,
-                                             anchor=self.anchor_for("btn_settings"))
-        panel.resize(panel.width(), height)
-        panel.move(x, y)
+        margin = min(24, max(0, min(screen.width(), screen.height()) // 20))
+        area = screen.adjusted(margin, margin, -margin, -margin)
+        wanted = QSize(840, int(getattr(self, "_settings_want_height", 760)))
+        size = wanted.boundedTo(area.size())
+        self._settings_want_width = wanted.width()
+        # Decide navigation from the window's actual space, not physical pixels.
+        self.settings_navigation.set_compact(size.width() < 800)
+        panel.setMaximumHeight(area.height())
+        panel.setFixedWidth(size.width())
+        toolbar = getattr(self, "toolbar_window", None)
+        obstacles = [window.frameGeometry() for window in (
+            toolbar if toolbar is not None and toolbar.isVisible() else self,
+            getattr(self, "logo_window", None),
+        ) if window is not None and window.isVisible()]
+        ppt = getattr(self, "ppt", None)
+        if ppt is not None:
+            obstacles.extend(window.frameGeometry() for window in ppt.layer_windows if window.isVisible())
+        # Settings are already above the main panels in floating_stack(). When
+        # no full-size clear slot exists, retain the reading area and that order;
+        # never reduce the whole page to the old 240px submenu fallback.
+        geometry = centered_geometry(size, area, obstacles, minimum=size,
+            previous=panel.geometry() if panel.isVisible() else None)
+        panel.setGeometry(geometry)
 
     def reposition_settings_panel(self):
-        """主面板的位置或尺寸变了之后，把开着的设置页重新摆一次。
-
-        为什么需要它：落点原本只在打开那一刻算一次，可之后主面板还会变。实屏抓到的
-        原样是——图标模式下主面板宽 122，设置页避到 x=799 刚好让开；在设置页里点
-        「文字」切回文字模式，主面板变成 150 宽（右缘到 820），设置页却还在 799，
-        于是压出一条 21x442 的重叠，页面左边那一竖条按下去是主面板在收事件。
-        而「UI 模式」「方向」这两组开关本身就长在设置页里，用户从这里改是常态而不是
-        边角情况。拖动主面板同理，子菜单早就在 mouseMoveEvent 里跟着走了，设置页
-        照同一个规矩来。
-        """
+        """Refit for display/layout changes while preserving a safe user position."""
         panel = getattr(self, "settings_panel", None)
-        if panel is None or not panel.isVisible():
-            return
-        self.place_settings_panel()
+        if panel is not None and panel.isVisible():
+            self.place_settings_panel()
 
     def set_toolbar_layout(self, value, *, persist=True):
         from toolbar_layout import normalize_layout
@@ -14484,6 +14792,12 @@ class ControlPanel(QWidget):
         form.addWidget(self.ui_opacity_slider)
         hint(tr("opacity_hint"))
 
+        from toolbar_materials import MaterialSettings
+        self.material_settings = MaterialSettings(inner)
+        self.material_settings.sync(self.toolbar_material, self.theme, self.ui_opacity/100)
+        self.material_settings.changed.connect(self.set_toolbar_material)
+        form.addWidget(self.material_settings)
+
         self.submenu_animation_checkbox = QCheckBox(tr("submenu_animations"))
         self.submenu_animation_checkbox.setChecked(self.submenu_animations_enabled)
         self.submenu_animation_checkbox.toggled.connect(self.set_submenu_animations_enabled)
@@ -14545,6 +14859,13 @@ class ControlPanel(QWidget):
         self.btn_settings_speed_width = QPushButton(tr("speed_width_on"))
         self.btn_settings_speed_width.clicked.connect(self.toggle_speed_width)
         form.addWidget(self.btn_settings_speed_width)
+        page("palm_eraser", "settings_palm_eraser", "settings_group_writing")
+        from palm_eraser_settings import PalmEraserSettings
+        self.palm_eraser_settings = PalmEraserSettings(inner)
+        self.palm_eraser_settings.set_preferences(self.canvas.palm_eraser.preferences)
+        self.palm_eraser_settings.apply_theme(self.theme)
+        self.palm_eraser_settings.changed.connect(self.set_palm_eraser_preferences)
+        form.addWidget(self.palm_eraser_settings)
         page("pens", "settings_pen_defaults", "settings_group_writing")
         section("settings_pen_defaults")
         self.pen_defaults_checkbox = QCheckBox(tr("pen_defaults_enabled"))
@@ -14577,6 +14898,7 @@ class ControlPanel(QWidget):
         page("protection", "settings_protection", "settings_group_system")
         form.addWidget(self.software_guard.create_widget(inner))
         page("classisland", "settings_classisland", "settings_group_classroom")
+        form.addWidget(self.automation.settings_widget(inner))
         form.addWidget(self.classisland.create_widget(inner))
         page("handwriting", "settings_handwriting", "settings_group_writing")
         from handwriting_component_ui import HandwritingComponentWidget
@@ -14681,7 +15003,7 @@ class ControlPanel(QWidget):
         navigation.select_page("general")
         layout.addWidget(navigation)
         # A long hint/monitor/model name must wrap rather than enlarge the whole
-        # settings window. Keep a compact logical width at every display scale.
+        # settings window. Fit the reading area in logical screen coordinates.
         for label in inner.findChildren(QLabel):
             label.setWordWrap(True)
             label.setMinimumWidth(0)
@@ -14693,10 +15015,10 @@ class ControlPanel(QWidget):
         layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         scroll.setMinimumWidth(0)
         inner.setMinimumWidth(0)
-        self._settings_want_width = 360
+        self._settings_want_width = 840
         self.settings_panel.setMinimumWidth(280)
-        self.settings_panel.setStyleSheet(self.styleSheet())
         self._apply_color_scheme_controls()
+        apply_theme_stylesheet(self.settings_panel, self.styleSheet())
 
     @interface_action('settings.orientation_changed')
     def _set_orientation_from_settings(self, orientation):
@@ -14720,6 +15042,8 @@ class ControlPanel(QWidget):
                 button.setObjectName(want)
                 button.setStyle(button.style())
 
+        if cv is not None:
+            self.palm_eraser_settings.set_preferences(cv.palm_eraser.preferences)
         self.release_notice.set_theme(self.theme_name)
         self.release_notice.setVisible(self._notice_visible)
         blocked = self.language_combo.blockSignals(True)
@@ -14769,6 +15093,9 @@ class ControlPanel(QWidget):
             slider.setValue(int(value))
             slider.blockSignals(False)
         self.opacity_value_label.setText(trf("opacity_value", value=self.ui_opacity))
+        if hasattr(self, "material_settings"):
+            self.material_settings.sync(self.toolbar_material, self.theme, self.ui_opacity/100)
+            self.sync_material_status()
         self.radius_value_label.setText(trf("radius_value", value=self.ui_radius))
         self.ui_scale_value_label.setText(trf("ui_scale_value", value=self.ui_scale_percent))
         self.ui_scale_slider.setAccessibleName(self.ui_scale_value_label.text())
@@ -14799,6 +15126,13 @@ class ControlPanel(QWidget):
         mark(self.btn_update_toggle, allowed)
         # 更新检查关着的时候，「立即检查」不可点——避免出现「我明明关了它却联网」
         self._set_update_check_enabled(allowed)
+
+    def set_palm_eraser_preferences(self, value):
+        if self.canvas is None:
+            return
+        self.canvas.palm_eraser.configure(value)
+        self.save_settings()
+        self.sync_settings_panel()
 
     def toggle_multitouch(self):
         """多指书写开关。5.4.x 之前它只能从配置文件里改，界面上没有入口。"""
@@ -15272,29 +15606,68 @@ class ControlPanel(QWidget):
         return windows
 
     def apply_window_opacity(self):
-        """把 ui_opacity 下发到所有操作界面窗口。
-
-        用 setWindowOpacity（整窗 alpha，Windows 下走 WS_EX_LAYERED）而不是在样式表里
-        写 rgba()：样式表只能改我们自己画的背景色，按钮文字、图标、滑块这些子控件不会
-        跟着透明，结果是「框半透明、里面的字不透明」。整窗 alpha 是一致的。
-
-        每次心跳都会调用，所以这里必须便宜：值没变就直接返回。setWindowOpacity 在
-        Windows 上会触发整窗重新合成，每 500ms 无条件调一次会看到闪烁。
-        """
+        """Main surfaces use background alpha, keeping icons and text opaque."""
+        from toolbar_materials import attach_material
         target = max(self.OPACITY_MIN, min(self.OPACITY_MAX, int(self.ui_opacity))) / 100.0
         ppt = getattr(self, "ppt", None)
         if ppt is not None and ppt.active:
             target = min(target, 0.86)
         navigation = ppt.ui.navigation if ppt is not None and ppt.active else ()
+        context = ("ppt" if ppt is not None and ppt.active else
+                   "whiteboard" if self.canvas and self.canvas.whiteboard_mode else
+                   "annotation" if self.canvas and self.canvas.is_drawing_mode else "mouse")
+        main_surfaces = (self, getattr(self, "toolbar_window", None), getattr(self, "logo_window", None))
         for window in self.opacity_targets():
             window_target = min(target, .60) if window in navigation else target
             try:
+                if window in main_surfaces or hasattr(window, "material_layer"):
+                    layer = attach_material(window)
+                    layer.set_canvas_source(self.canvas if context == "whiteboard" else None)
+                    if not getattr(layer, "_status_connected", False):
+                        layer.status_changed.connect(self.sync_material_status)
+                        layer._status_connected = True
+                    layer.configure(kind=self.toolbar_material, context=context, alpha=window_target,
+                                    radius=self.ui_radius, theme=self.theme)
+                    if window is self:
+                        self.main_frame.setStyleSheet("QFrame#MainFrame { background: transparent; }")
+                    window_target = 1.
+                elif window is getattr(self, "settings_panel", None):
+                    # The preview must demonstrate opaque icons at every alpha.
+                    window_target = 1.
                 # Qt 内部把 alpha 量化成 8bit；容许一个刻度误差，
                 # 避免每次心跳把同一透明度重新下发。
                 if abs(window.windowOpacity() - window_target) > 1 / 255:
                     window.setWindowOpacity(window_target)
             except RuntimeError:
                 continue      # 窗口已被回收（懒建面板可能已经析构）
+        self.sync_material_status()
+
+    def sync_material_status(self):
+        settings = getattr(self, "material_settings", None)
+        if settings is None:
+            return
+        ppt = getattr(self, "ppt", None)
+        windows = ppt.ui.toolbars if ppt is not None and ppt.active else (getattr(self, "toolbar_window", None),)
+        layers = [w.material_layer for w in windows if w is not None and w.isVisible() and hasattr(w, "material_layer")]
+        if any(layer.status == "unavailable" for layer in layers):
+            status = "unavailable"
+        elif self.toolbar_material == "liquid" and any(layer.context not in ("ppt", "annotation") for layer in layers):
+            status = "frost"
+        elif any(layer.status == "wallpaper" for layer in layers):
+            status = "wallpaper"
+        elif any(layer.status == "live" for layer in layers):
+            status = "live"
+        else:
+            status = "idle"
+        settings.set_status(status)
+
+    def set_toolbar_material(self, value, *, persist=True):
+        from toolbar_materials import normalize_material
+        self.toolbar_material = normalize_material(value)
+        self.apply_window_opacity()
+        self.sync_settings_panel()
+        if persist:
+            self.save_settings()
 
     @interface_action('settings.opacity_changed')
     def set_ui_opacity(self, value, persist=True):
@@ -15321,7 +15694,7 @@ class ControlPanel(QWidget):
     def set_calculator_history_retention(self, value, persist=True):
         self.calculator_history_retention = normalize_retention(value)
         widget = getattr(self, "calculator_widget", None)
-        if widget is not None and not self.runtime_context.paths.practice:
+        if widget is not None and not self.runtime_context.paths.practice and not self.runtime_context.embedded:
             widget.history.set_retention(self.calculator_history_retention)
             widget.refresh_history()
         self.sync_settings_panel()
@@ -15355,7 +15728,7 @@ class ControlPanel(QWidget):
         if persist:
             self.save_settings()
 
-    _FLOATING_TOOL_NAMES = ('settings_panel', 'calc_panel', 'roster_panel',
+    _FLOATING_TOOL_NAMES = ('geometry_window', 'dual_board_window', 'settings_panel', 'calc_panel', 'roster_panel',
                             'thumbnail_panel', 'mini_timer')
 
     def _promote_floating_tool(self, widget):
@@ -15389,7 +15762,8 @@ class ControlPanel(QWidget):
         """
         recent = getattr(self, '_floating_tool_order', ())
         tools = recent + tuple(name for name in self._FLOATING_TOOL_NAMES if name not in recent)
-        order = teaching_floating_windows(self) + [
+        teaching = teaching_floating_windows(self)
+        order = [
             getattr(self, "text_panel", None),
             getattr(self, "select_panel", None),
             getattr(self, "_menu_close_overlay", None),
@@ -15403,7 +15777,10 @@ class ControlPanel(QWidget):
             getattr(self, "logo_window", None),
             self,
         ]
-        return [w for w in order if w is not None and w.isVisible()]
+        dual = getattr(self, "dual_board_window", None)
+        if dual is not None and dual.isVisible():
+            order = dual.floating_windows() + order
+        return list(dict.fromkeys(w for w in teaching + order if w is not None and w.isVisible()))
 
     def restack_floatings(self):
         """把浮窗按 floating_stack() 的顺序显式排成一条链。
@@ -15429,7 +15806,7 @@ class ControlPanel(QWidget):
         实测：即使显式对主面板调 SetWindowPos(HWND_TOPMOST)，文字面板依然压在它上面。
         """
         try:
-            stack = self.floating_stack()
+            stack = canvas_owned_windows(self, self.floating_stack())
             if not stack:
                 return
             for upper, lower in zip(stack, stack[1:]):
@@ -15782,6 +16159,7 @@ class ControlPanel(QWidget):
             "software_guard": copy.deepcopy(self.software_guard.value),
             "software_guard_identities": self.software_guard.export_identities(),
             "classisland": self.classisland.preferences,
+            "automation": dict(self.automation.preferences),
             "ocr_bundle_dir": self.ocr_bundle_dir,
             "handwriting": {"enabled": self.ocr_enabled, "automatic": self.ocr_auto,
                             "output_mode": self.ocr_output_mode, "delay_ms": self.ocr_pause_ms,
@@ -15819,6 +16197,7 @@ class ControlPanel(QWidget):
             "board_style": cv.board_style,
             "smart_shapes": bool(cv.smart_shapes_enabled),
             "smart_multitouch": bool(cv.smart_multitouch_enabled),
+            "palm_eraser": dict(cv.palm_eraser.preferences),
             "speed_width": bool(cv.speed_width_enabled),
             "timer_mode": self.timer_mode,
             "timer_target": int(self.timer_target),
@@ -15843,6 +16222,7 @@ class ControlPanel(QWidget):
             "ui_mode": self.ui_mode,
             "ui_radius": int(self.ui_radius),
             "ui_opacity": int(self.ui_opacity),
+            "toolbar_material": self.toolbar_material,
             "submenu_animations_enabled": bool(self.submenu_animations_enabled),
             "calculator_history_retention": normalize_retention(self.calculator_history_retention),
             "calculator_last_mode": (self.calculator_last_mode
@@ -16002,6 +16382,10 @@ class ControlPanel(QWidget):
         cv = self.canvas
 
         default_settings = self.collect_settings()
+        from palm_eraser import normalize_preferences
+        default_settings["palm_eraser"] = normalize_preferences(None)
+        default_settings["toolbar_material"] = "frost"
+        default_settings["automation"] = {"enabled": False}
         # Old configurations always select classic, including a reload after a new scheme.
         default_settings["color_scheme"] = "classic"
         default_settings.update(language="auto", ui_scale_percent=100,
@@ -16041,6 +16425,8 @@ class ControlPanel(QWidget):
             track_event("config_load_error", **error_metadata(e))
 
         preferences = InterfacePreferences.from_settings(settings)
+        from toolbar_materials import normalize_material
+        self.toolbar_material = normalize_material(settings.get("toolbar_material"))
         from toolbar_layout import normalize_layout
         self.toolbar_button_layout = normalize_layout(settings.get('toolbar_layout'))
         self.language = preferences.language
@@ -16176,6 +16562,7 @@ class ControlPanel(QWidget):
             multitouch = settings.get("smart_multitouch")
             if isinstance(multitouch, bool):
                 cv.smart_multitouch_enabled = multitouch
+            cv.palm_eraser.configure(settings.get("palm_eraser"))
             # 速度→宽度已随 pen_profiles 按笔形恢复。
             if settings.get("timer_mode") in ("UP", "DOWN"):
                 self.timer_mode = settings["timer_mode"]
@@ -16265,6 +16652,7 @@ class ControlPanel(QWidget):
                 self.pen_defaults_editor.set_presets(self.pen_defaults)
             self.software_guard.load(settings)
             self.classisland.load_preferences(settings.get("classisland"))
+            self.automation.load_preferences(settings.get("automation"))
             path = settings.get("ocr_bundle_dir", "")
             self.ocr_bundle_dir = path if isinstance(path, str) and len(path) <= 32768 else ""
             handwriting = settings.get("handwriting", {})
@@ -17392,6 +17780,7 @@ class ControlPanel(QWidget):
         win.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.Tool)
         win.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         win.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        win.setPalette(self.palette())
         win.setStyleSheet(self.styleSheet())
         outer = QVBoxLayout(win)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -17435,43 +17824,67 @@ class ControlPanel(QWidget):
         # 归属链随「哪些浮窗可见」变化，而 _bound_key 只在 winId 变化时才重绑，
         # 显示/隐藏不会改 winId。所以这里显式重建一次。
         self.chain_floating_owners()
-        self._request_keyboard()
+        self.system_input.claim(self)
+        self._keyboard_target = self.text_input
         # 先做置顶重排，最后才抓焦点：顺序反了的话重排会把刚拿到的焦点又抢走。
         self.bind_topmost_stack()
         if not self._refocus_input():
-            QTimer.singleShot(0, self._refocus_input)
+            def focus_if_current():
+                if (not sip.isdeleted(self) and self.canvas is not None
+                        and self.canvas.editing_text_item() is item
+                        and self._keyboard_target is self.text_input):
+                    self._refocus_input()
+            QTimer.singleShot(0, focus_if_current)
+        self._request_keyboard_for(self.text_input)
         track_event("text_editor_opened", has_formula=bool(item.get("formula")))
         self.maybe_show_teaching_context_hint("text.edit")
 
     def close_text_input(self):
         panel = getattr(self, "text_panel", None)
+        target = getattr(self, '_keyboard_target', None)
+        if target is not None and not sip.isdeleted(target) and target.window() is not panel:
+            if panel is not None:
+                panel.hide()
+            return
+        # Clean up the accepted pane while the text window still exists. The
+        # ensuing Hide event sees a cleared target and cannot dismiss twice.
+        self._dismiss_keyboard_session()
         if panel is not None and panel.isVisible():
             panel.hide()
-        watch = getattr(self, "_keyboard_watch", None)
-        if watch is not None:
-            watch.stop()
-        self._keyboard_fallback_timer.stop()
+
+    def _dismiss_keyboard_session(self):
+        self._keyboard_hint('')
+        self._keyboard_target = None
+        self._keyboard_watch.stop()
         self._keyboard_confirm_timer.stop()
-        self._keyboard_keeper = None
+        self._keyboard_keeper = self._keyboard_initial_backend = None
         self._keyboard_was_seen = False
-        touch_keyboard.hide()
-        # ShellExecute may complete after the editor was closed. For the
-        # remainder of this launch's observation window, dismiss only backends
-        # requested by this editor. Reopening cancels this bounded cleanup.
-        deadline = getattr(self, '_keyboard_launch_until', 0.0)
-        if time.monotonic() < deadline:
+        attempted, self._keyboard_tried = self._keyboard_tried, ()
+        if not self.system_input.is_owner(self):
+            self._keyboard_dismiss_timer.stop()
+            return
+        touch_keyboard.cancel_pending()
+        for backend in attempted:
+            touch_keyboard.hide(backend)
+        # The OS may still be creating the window. Only dismiss the keyboard
+        # we requested, and only while this editor still owns the session.
+        deadline = self._keyboard_launch_until
+        if attempted and time.monotonic() < deadline:
             self._keyboard_dismiss_until = deadline
-            self._keyboard_dismiss_backends = getattr(self, '_keyboard_tried', ())
+            self._keyboard_dismiss_backends = attempted
             self._keyboard_dismiss_timer.start(self.KEYBOARD_WATCH_MS)
 
     def _keyboard_dismiss_tick(self):
-        if (self._keyboard_panel_open()
+        if (not self.system_input.is_owner(self) or self._keyboard_panel_open()
                 or time.monotonic() >= self._keyboard_dismiss_until):
             self._keyboard_dismiss_timer.stop()
             self._keyboard_dismiss_backends = ()
             return
         for backend in self._keyboard_dismiss_backends:
-            touch_keyboard.hide_backend(backend)
+            if backend == 'osk':
+                touch_keyboard.hide_owned_osk()
+            else:
+                touch_keyboard.hide_backend(backend, owned_only=True)
 
     def _build_text_panel(self):
         self.text_panel, layout = self._make_tool_window(tr("text_editor_title"), on_close=self._text_done)
@@ -17674,6 +18087,11 @@ class ControlPanel(QWidget):
         panel = getattr(self, "text_panel", None)
         if getattr(self, "text_input", None) is None or panel is None or not panel.isVisible():
             return False
+        target = getattr(self, '_keyboard_target', None)
+        if target is not None and target is not self.text_input and not sip.isdeleted(target):
+            return False
+        if not self.system_input.is_owner(self):
+            return False
         # 已经拿着焦点就立刻返回，绝不多做一步。原先无条件走下面那套「激活 + 跑事件
         # 循环」，即使焦点本来就在也照跑——而 activateWindow() 会发 WM_ACTIVATE，
         # Windows 收到后【取消失焦窗口正在进行的输入法组字】。文字面板打开后头 3 秒
@@ -17742,148 +18160,132 @@ class ControlPanel(QWidget):
         self._refocus_input()
 
     def _text_show_keyboard(self):
-        self._request_keyboard()
+        self.system_input.claim(self)
+        self._keyboard_target = self.text_input
         self._refocus_input()
+        self._request_keyboard_for(self.text_input)
 
-    # 键盘从「发起请求」到真正画出来要多久：冷启动的 osk 实测约 1.0s，TabTip 更慢。
-    # 5.3.2 用 0.6s 就判失败并去启动另一个后端，于是两个键盘先后出现——教室里不可用。
-    KEYBOARD_ESCALATE_MS = 3000     # 首选后端没出现，才换备用
-    KEYBOARD_CONFIRM_MS = 6000      # 备用也没出现，才下「弹不出来」的结论
-    # 盯键盘的轮询间隔。要够密才不会漏掉「出现过又被用户关掉」——漏掉就会把用户主动
-    # 关闭误判成弹不出来。两次 FindWindowW 而已，150ms 一轮的开销可以忽略。
+    def _request_keyboard_for(self, editor):
+        self.system_input.claim(self)
+        self._keyboard_target = editor
+        self._request_keyboard()
+
+    def _keyboard_hint(self, text):
+        target = getattr(self, '_keyboard_target', None)
+        if target is not None and not sip.isdeleted(target):
+            target.setProperty('systemKeyboardError', text)
+            if target is not getattr(self, 'text_input', None):
+                if text:
+                    if target.property('systemKeyboardOriginalToolTip') is None:
+                        target.setProperty('systemKeyboardOriginalToolTip', target.toolTip())
+                    target.setToolTip(text)
+                elif target.property('systemKeyboardOriginalToolTip') is not None:
+                    target.setToolTip(target.property('systemKeyboardOriginalToolTip'))
+                    target.setProperty('systemKeyboardOriginalToolTip', None)
+                return
+        if hasattr(self, 'text_hint_label'):
+            self.text_hint_label.setText(text)
+
+    KEYBOARD_CONFIRM_MS = 6000
     KEYBOARD_WATCH_MS = 150
 
     def _request_keyboard(self):
-        """调起屏幕键盘：首选 TabTip，起不来才退 osk，且绝不同时出现两个。
-
-        不能用 show() 的返回值当成功判据：在没有触摸数字化仪的台式机上，TabTip 的
-        COM Toggle 每次都返回成功，然后窗口一直保持 DWM cloaked——键盘根本不出现。
-        所以 show() 只代表「已发起请求」，之后按真实启动耗时分级复查。
-        """
-        if not hasattr(self, "text_hint_label"):
+        """One Windows keyboard family per request; a deadline cannot switch it."""
+        if not self._keyboard_panel_open():
             return
+        self.system_input.claim(self)
+        target = getattr(self, '_keyboard_target', None) or getattr(self, 'text_input', None)
+        if target is not None and not sip.isdeleted(target):
+            touch_keyboard.set_target_window(int(target.window().winId()))
         self._keyboard_dismiss_timer.stop()
         self._keyboard_dismiss_backends = ()
         visible = touch_keyboard.backend()
         if visible is not None:
-            # An explicit request may follow the user dismissing the previous
-            # keeper and opening a different keyboard themselves.
             self._keyboard_keeper = visible
             self._keyboard_was_seen = False
             self._keyboard_watch.start(self.KEYBOARD_WATCH_MS)
             self._keyboard_watch_tick()
             return
-        # A second tap while starting must not toggle TabTip or reset its deadline.
-        starting = (self._keyboard_fallback_timer.isActive()
-                    or self._keyboard_confirm_timer.isActive())
-        if starting and not getattr(self, '_keyboard_was_seen', False):
+        if self._keyboard_confirm_timer.isActive() and not getattr(self, '_keyboard_was_seen', False):
             return
         if not touch_keyboard.available():
-            self.text_hint_label.setText(tr("text_keyboard_missing"))
+            self._keyboard_hint(tr("text_keyboard_missing"))
             return
-        self.text_hint_label.setText("")
-        # 首选 TabTip，但在没有数字化仪的机器上它永远不会出现（COM 报成功、窗口恒
-        # cloaked），先等它 3 秒纯属浪费——教室里那 3 秒就是「坏了」。
-        first = touch_keyboard.preferred_backend()
-        self._keyboard_tried = (first,)
+        self._keyboard_hint('')
+        self._keyboard_initial_backend = ('tabtip' if self.system_input.touch_seen
+                                          else touch_keyboard.preferred_backend())
+        self._keyboard_tried = ()
         self._keyboard_was_seen = False
         self._keyboard_keeper = None
         touch_keyboard.cancel_pending()
-        if touch_keyboard.show(prefer=first):
-            self._keyboard_launch_until = time.monotonic() + self.KEYBOARD_CONFIRM_MS / 1000
-        # 轮询而不是定点采样：键盘出现的时刻不可预测（冷启动 osk 约 1s、暖启动 0.4s），
-        # 而用户可能在任何时刻关掉它。定点只查一次的话，「出现过」这件事会被漏掉，
-        # 于是把用户主动关闭误判成「弹不出来」，报出彻底误导的提示。
         self._keyboard_watch.start(self.KEYBOARD_WATCH_MS)
-        self._keyboard_fallback_timer.start(self.KEYBOARD_ESCALATE_MS)
         self._keyboard_confirm_timer.start(self.KEYBOARD_CONFIRM_MS)
+        self._dispatch_keyboard_request()
+
+    def _keyboard_target_has_focus(self):
+        target = self._keyboard_target
+        if target is None:
+            target = getattr(self, 'text_input', None)
+        return target is not None and not sip.isdeleted(target) and target.hasFocus()
+
+    def _dispatch_keyboard_request(self):
+        first = self._keyboard_initial_backend
+        if first is None or not self._keyboard_target_has_focus():
+            return
+        self._keyboard_initial_backend = None
+        requested = touch_keyboard.request(prefer=first)
+        if requested is not None:
+            self._keyboard_tried = (requested,)
+            self._keyboard_launch_until = time.monotonic() + self.KEYBOARD_CONFIRM_MS / 1000
 
     def _keyboard_panel_open(self):
+        target = getattr(self, '_keyboard_target', None)
+        if target is not None:
+            return not sip.isdeleted(target) and target.isVisible() and target.isEnabled()
         panel = getattr(self, "text_panel", None)
         return panel is not None and panel.isVisible()
 
     def _keyboard_watch_tick(self):
-        """盯着键盘：出现了就记下并让面板躲开，面板关了就停表。
-
-        顺带替 touch_keyboard 把欠着的 COM toggle 补上。5.4.0 是在 show_tabtip()
-        里 sleep 等进程就绪的，那一等落在 UI 线程、落在进编辑的路上——触摸设备每次
-        进框都要卡上大半秒。等待挪到这拍心跳上，进编辑那一下就不再阻塞。
-        """
-        if not self._keyboard_panel_open():
-            # 面板已经关了，欠着的 toggle 必须取消而不是补上——补上就等于自己把键盘
-            # 弹到一个没有输入面板的界面上。
-            touch_keyboard.cancel_pending()
+        if not self.system_input.is_owner(self):
             self._keyboard_watch.stop()
-            self._keyboard_fallback_timer.stop()
-            self._keyboard_confirm_timer.stop()
             return
-        keeper = getattr(self, '_keyboard_keeper', None)
-        if keeper:
-            # Keep the first displayed keyboard even if a late backend arrives.
-            touch_keyboard.cancel_pending()
-            touch_keyboard.enforce_single(keeper)
-        else:
-            touch_keyboard.pump()
+        if not self._keyboard_panel_open():
+            self._dismiss_keyboard_session()
+            return
         backend = touch_keyboard.backend()
+        if backend is None and self._keyboard_target_has_focus() and not self._keyboard_was_seen:
+            if self._keyboard_initial_backend is not None:
+                self._dispatch_keyboard_request()
+            else:
+                touch_keyboard.pump()
+            backend = touch_keyboard.backend()
         if backend is None:
             return
-        if not getattr(self, "_keyboard_was_seen", False):
+        if backend == 'tabtip':
+            # Windows can surface its own touch pane after an editor handoff.
+            # Retire only a classic keyboard this process actually launched.
+            touch_keyboard.hide_owned_osk()
+        if self._keyboard_keeper != backend or not self._keyboard_was_seen:
             self._keyboard_keeper = backend
             self._keyboard_was_seen = True
-            self._keyboard_fallback_timer.stop()
+            self._keyboard_initial_backend = None
             self._keyboard_confirm_timer.stop()
             touch_keyboard.cancel_pending()
-            self.text_hint_label.setText("")
-            self._position_text_panel()
-        # 只要有一个出现了，另一个立刻收掉。两个键盘同时在屏上，教室里没法用。
-        closed = touch_keyboard.enforce_single(self._keyboard_keeper or backend)
-        if closed:
-            self._position_text_panel()
-
-    def _keyboard_appeared(self):
-        """键盘出现了就让面板躲开它；没出现什么也不做——还没到下结论的时候。"""
-        self._keyboard_watch_tick()
-
-    def _keyboard_escalate(self):
-        """首选后端过了 3 秒还没出现，换备用后端再试一次。"""
-        if not self._keyboard_panel_open():
-            return
-        if touch_keyboard.is_visible():
-            self._keyboard_appeared()
-            return
-        if getattr(self, "_keyboard_was_seen", False):
-            # 键盘出现过又不见了＝用户自己关掉的。硬把它拉回来最惹人烦，尤其在讲课
-            # 中途；用户想要就按面板上的键盘按钮。
-            return
-        tried = getattr(self, "_keyboard_tried", ("tabtip",))
-        if len(tried) >= 2:
-            return
-        started = touch_keyboard.escalate(tried=tried)
-        if started:
-            self._keyboard_tried = tuple(tried) + (started,)
-            self._keyboard_launch_until = time.monotonic() + self.KEYBOARD_CONFIRM_MS / 1000
+            self._keyboard_hint('')
+            if self._keyboard_target in (None, getattr(self, 'text_input', None)):
+                self._position_text_panel()
+        self.system_input.avoid_keyboard(self)
 
     def _keyboard_confirm(self):
-        """两个后端都试过、都没出现：这才是真的弹不出来，说明原因。"""
-        self._keyboard_fallback_timer.stop()
         self._keyboard_confirm_timer.stop()
-        if not self._keyboard_panel_open():
+        if not self.system_input.is_owner(self) or not self._keyboard_panel_open():
             return
-        if touch_keyboard.is_visible():
-            self._keyboard_appeared()
-            return
-        if getattr(self, "_keyboard_was_seen", False):
-            # 曾经出现过，是用户关掉的，不是弹不出来。报「不可用」会是彻头彻尾的误导。
-            return
-        if not touch_keyboard.has_touch():
-            self.text_hint_label.setText(tr("text_keyboard_no_touch"))
-        else:
-            self.text_hint_label.setText(tr("text_keyboard_missing"))
+        self._keyboard_initial_backend = None
         touch_keyboard.cancel_pending()
-        # A hint deadline does not cancel ShellExecute's asynchronous launch.
-        # Keep observing while the editor is open so late windows are still
-        # adopted and the second backend is dismissed. A new explicit request
-        # can retry because the launch timers above have finished.
+        if touch_keyboard.is_visible():
+            self._keyboard_watch_tick()
+        elif not self._keyboard_was_seen:
+            self._keyboard_hint(tr('text_keyboard_missing'))
 
     @teaching_text_panel_action
     def _text_done(self):
@@ -17895,7 +18297,7 @@ class ControlPanel(QWidget):
         self.show_only_sub(None)
         if self.calc_panel is None:
             self.calc_panel, layout = self._make_tool_window(tr("calculator"))
-            retention = ("session" if self.runtime_context.paths.practice
+            retention = ("session" if self.runtime_context.paths.practice or self.runtime_context.embedded
                          else self.calculator_history_retention)
             history_path = runtime_file_path(
                 os.path.join(DATA_DIR, "calculator-history.json"), write=True)
@@ -18673,7 +19075,8 @@ if __name__ == "__main__":
     set_windows_app_user_model_id()
     LOGGER.info("MyScreenDraw %s starting (lang=%s)", APP_VERSION, CURRENT)
 
-    app = QApplication(sys.argv)
+    from system_input import SystemInputApplication
+    app = SystemInputApplication(sys.argv)
     instance_guard = None
     if "--smoke" not in sys.argv[1:] and "--smoke-ui" not in sys.argv[1:]:
         try:

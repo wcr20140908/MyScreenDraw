@@ -60,8 +60,8 @@ function Invoke-Smoke([string]$Executable, [string]$Directory) {
 }
 
 $version = (& python -c "from version import VERSION; print(VERSION)").Trim()
-if ($LASTEXITCODE -ne 0 -or $version -ne "6.4.0") {
-    throw "Release build requires version 6.4.0, found '$version'"
+if ($LASTEXITCODE -ne 0 -or $version -ne "6.5.0-beta.1") {
+    throw "Development build requires version 6.5.0-beta.1, found '$version'"
 }
 
 # Never package checked-out runtime data or stale PyInstaller output.
@@ -75,6 +75,8 @@ foreach ($relative in @("build", "dist")) {
 $buildDir = Assert-PathWithin (Join-Path $root 'build') $root
 [IO.Directory]::CreateDirectory($buildDir) | Out-Null
 $sourceSnapshot = Assert-PathWithin (Join-Path $buildDir 'release-source.json') $buildDir
+python -B scripts/bundle_classisland_plugin.py
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the bundled ClassIsland companion' }
 python -B release_artifact.py snapshot --root $root --output $sourceSnapshot
 if ($LASTEXITCODE -ne 0) { throw 'Could not snapshot release source' }
 

@@ -77,7 +77,9 @@ def test_quick_selection_supports_baseline_and_requires_tests_for_new_modules(tm
     (tmp_path / module).write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="test"):
         selected_tests(tmp_path)
-    (tmp_path / test).write_text("", encoding="utf-8")
+    for feature_module, feature_test in FEATURE_TESTS:
+        if feature_module == module:
+            (tmp_path / feature_test).write_text("", encoding="utf-8")
     assert test in selected_tests(tmp_path)
 
 

@@ -19,13 +19,14 @@ def panel(monkeypatch):
     assert QApplication.instance().platformName() == "offscreen"
     monkeypatch.setattr(main.QDesktopServices, "openUrl", Mock(return_value=True))
     value = main.ControlPanel()
+    value.canvas = main.DrawingCanvas(value)
     value.update_check_timer.stop()
     value.timer.stop()
     value.autosave_timer.stop()
     value.apply_theme()
     yield value
     from conftest import _dispose_offscreen_widgets
-    _dispose_offscreen_widgets(QApplication.instance(), [value])
+    _dispose_offscreen_widgets(QApplication.instance(), [value.canvas, value])
 
 
 def feedback_contract(panel):

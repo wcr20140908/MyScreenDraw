@@ -98,7 +98,20 @@ def _density_mask(density):
     return bytes(ramp[value] * strength // 255 for value, strength in zip(ranks, grain))
 
 
-def make_chalk_texture(color: QColor, density=58, opacity=94) -> QImage:
+@lru_cache(maxsize=8)
+def _continuous_mask(density):
+    """Fine pores over a continuous deposit, without large transparent islands."""
+    ranks, grain = _powder_field()
+    cutoff = (100 - density) * 255 / 100
+    deposit = [max(0, min(1, (rank - cutoff) / 80)) for rank in range(256)]
+    # Density fills lighter patches in place; opacity remains a separate,
+    # uniform multiplier. Even sparse patches retain a thin pigment layer.
+    return bytes(round(28 + deposit[rank] * 38 + density * .14 if grit == 0 else
+                       100 + grit * 100 / 255 + deposit[rank] * 50 + density * .05)
+                 for rank, grit in zip(ranks, grain))
+
+
+def make_chalk_texture(color: QColor, density=58, opacity=94, *, version=1) -> QImage:
     """Make an owned 192x192 straight-alpha ARGB32 chalk brush image.
 
     ``density`` and ``opacity`` use main's 10..100 percent range and defaults;
@@ -108,13 +121,17 @@ def make_chalk_texture(color: QColor, density=58, opacity=94) -> QImage:
     exactly the supplied color, including faint particles (never mixed with
     white). Geometry is independent of RGB, opacity and process hash seed.
 
+    Version 1 retains the original clustered gaps for existing documents.
+    Version 2 uses a continuous deposit with small pores; the caller scales
+    its grains to the stroke width. Unknown versions retain version 1.
+
     No GUI application, global random state, filesystem or main import is used.
     Return values are independently mutable; only immutable masks are cached.
     A finite texture necessarily repeats every 192 logical pixels. SVG fallback
     and the existing style_texture image cache remain the caller's concern.
     """
     density, opacity = _percent(density, 58), _percent(opacity, 94)
-    mask = _density_mask(density)
+    mask = _continuous_mask(density) if version == 2 else _density_mask(density)
     indexed = QImage(mask, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE,
                      QImage.Format.Format_Indexed8)
     red, green, blue, alpha = color.getRgb()

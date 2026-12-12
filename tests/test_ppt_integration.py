@@ -558,21 +558,21 @@ def test_more_expands_one_column_in_the_shared_menu_and_closes_on_tool_selection
     assert not panel.menu_panel.isVisible()
 
 
-def test_ppt_submenus_share_transparency_and_normal_opacity_is_restored(host):
+def test_ppt_background_alpha_preserves_opaque_controls_and_restores_normal_mode(host):
     controller, panel, canvas, worker = host
     panel.set_ui_opacity(100, persist=False)
     worker.snapshot_ready.emit((info(),))
     controller.action("pen", controller.ui.toolbars[0].buttons["pen"])
     panel.apply_window_opacity()
     assert 0.7 < panel.menu_panel.windowOpacity() < 0.95
-    assert all(abs(w.windowOpacity() - panel.menu_panel.windowOpacity()) < .01
+    assert all(w.windowOpacity() == 1.0 and abs(w.material_layer.alpha-.86)<.01
                for w in (*controller.ui.toolbars, *controller.ui.previews))
-    assert all(.45 < nav.windowOpacity() <= .6 for nav in controller.ui.navigation)
+    assert all(nav.windowOpacity()==1.0 and nav.material_layer.alpha==.6 for nav in controller.ui.navigation)
     panel.set_ui_opacity(65, persist=False)
     assert abs(panel.menu_panel.windowOpacity() - .65) < .01
-    assert all(nav.windowOpacity() <= .6 for nav in controller.ui.navigation)
+    assert all(nav.windowOpacity()==1.0 and nav.material_layer.alpha==.6 for nav in controller.ui.navigation)
     panel.set_ui_opacity(50, persist=False)
-    assert all(abs(nav.windowOpacity() - .5) < .01 for nav in controller.ui.navigation)
+    assert all(nav.windowOpacity()==1.0 and nav.material_layer.alpha==.5 for nav in controller.ui.navigation)
     worker.snapshot_ready.emit(())
     panel.set_ui_opacity(100, persist=False)
     assert panel.menu_panel.windowOpacity() == 1.0

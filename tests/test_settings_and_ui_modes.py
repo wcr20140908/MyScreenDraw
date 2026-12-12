@@ -109,7 +109,8 @@ class OpacityTests(_PanelCase):
         self.panel.set_ui_opacity(40, persist=False)
         self.assertNotIn(self.canvas, self.panel.opacity_targets())
         self.assertAlmostEqual(self.canvas.windowOpacity(), 1.0, places=3)
-        self.assertAlmostEqual(self.panel.windowOpacity(), 0.40, places=2)
+        self.assertEqual(self.panel.windowOpacity(), 1.0)
+        self.assertEqual(self.panel.material_layer.alpha, 0.40)
 
     def test_floor_prevents_an_invisible_panel(self):
         self.panel.set_ui_opacity(0, persist=False)
@@ -129,7 +130,8 @@ class OpacityTests(_PanelCase):
         self.panel.settings_panel.hide()
         self.panel.set_ui_opacity(55, persist=False)
         self.assertIn(self.panel.settings_panel, self.panel.opacity_targets())
-        self.assertAlmostEqual(self.panel.settings_panel.windowOpacity(), 0.55, places=2)
+        self.assertEqual(self.panel.settings_panel.windowOpacity(), 1.0)
+        self.assertEqual(self.panel.material_settings.preview.layer.alpha, 0.55)
 
     def test_heartbeat_does_not_thrash_the_value(self):
         """Qt 把 alpha 量化成 8bit，读回有误差；比较不做取整会导致每次心跳都重设。"""
@@ -706,57 +708,65 @@ class SettingsAppearanceTests(_PanelCase):
 
 
 class SettingsPlacementTests(_PanelCase):
-    """设置页要避着主面板弹，跟子菜单一个规矩。
-
-    这条缺陷是实屏量出来的，代码审查看不见：设置页原先是屏幕居中弹出，而主面板常
-    停在屏幕中间偏左，两者大面积相交。被压住的那半边点下去是主面板在收事件，用户
-    看到的是「点不动」。
-
-    为什么不是靠窗口层级解决：设置页和主面板都是置顶 Tool 窗口，把设置页挂进
-    owner 链去争高低，实测会被心跳里的 owner 重绑带着一起隐藏（Hide 事件里一个
-    Python 栈帧都没有，是原生侧动作）——那比原来的毛病严重得多。摆开就不必争。
-
-    让位允许把设置页压矮，不是只挑方向：横版主面板宽到溢出屏幕，左右无地，停在
-    屏幕中间高度时上下也塞不下整页。矮一点只是多滚两下，压住则是点不动。
-    """
+    """Settings keep a full reading area and sit above permanent toolbars."""
 
     def _open(self):
         self.panel.open_settings_panel()
         self.app.processEvents()
         return self.panel.settings_panel
 
-    def _overlap(self):
-        sp = self.panel.settings_panel.geometry()
-        return self.panel.frameGeometry().intersected(sp)
+    def test_settings_avoids_toolbar_when_a_complete_window_fits(self):
+        from unittest.mock import patch
+        from PyQt6.QtCore import QRect
+        toolbar = self.panel.toolbar_window
+        toolbar.show()
+        with patch.object(self.panel, 'screen_geometry', return_value=QRect(0, 0, 1920, 1080)), \
+             patch.object(toolbar, 'frameGeometry', return_value=QRect(900, 80, 70, 600)):
+            settings = self._open()
+            self.assertEqual((settings.width(), settings.height()), (840, 760))
+            self.assertFalse(settings.frameGeometry().intersects(toolbar.frameGeometry()))
 
-    def test_settings_panel_does_not_overlap_the_main_panel(self):
-        sp = self._open()
-        ov = self._overlap()
-        self.assertTrue(ov.isEmpty(),
-                        f"设置页和主面板重叠 {ov.width()}x{ov.height()}，"
-                        f"重叠区里的按钮点下去会被主面板收走。"
-                        f"设置页 {sp.geometry()} 主面板 {self.panel.frameGeometry()}")
+    def test_toolbar_movement_does_not_reduce_settings_reading_area(self):
+        from unittest.mock import patch
+        from PyQt6.QtCore import QRect
+        toolbar = self.panel.toolbar_window
+        toolbar.show()
+        with patch.object(self.panel, 'screen_geometry', return_value=QRect(0, 0, 1280, 720)):
+            for orientation in ('landscape', 'portrait'):
+                self.panel.set_orientation(orientation)
+                for y in (20, 200, 390, 550):
+                    with self.subTest(orientation=orientation, y=y), \
+                         patch.object(toolbar, 'frameGeometry', return_value=QRect(80, y, 1000, 60)):
+                        settings = self._open()
+                        self.panel.reposition_settings_panel()
+                        self.app.processEvents()
+                        self.assertGreaterEqual(settings.height(), 640)
+                        self.assertGreaterEqual(self.panel.settings_scroll.viewport().height(), 500)
+                        self.assertTrue(QRect(0, 0, 1280, 720).contains(settings.frameGeometry()))
 
-    def test_it_dodges_wherever_the_main_panel_sits(self):
-        """主面板挪到屏幕各处都不能被压住——包括正中间那个最坏位置。"""
-        from PyQt6.QtWidgets import QApplication
-        screen = self.panel.screen_geometry(self.panel) or \
-            QApplication.primaryScreen().availableGeometry()
-        spots = {
-            "左上": (screen.left() + 4, screen.top() + 4),
-            "正中": (screen.center().x() - self.panel.width() // 2,
-                     screen.center().y() - self.panel.height() // 2),
-            "右上": (screen.right() - self.panel.width() - 4, screen.top() + 4),
-            "左下": (screen.left() + 4, screen.bottom() - self.panel.height() - 4),
-        }
-        for name, (x, y) in spots.items():
-            with self.subTest(主面板位置=name):
-                self.panel.move(x, y)
+    def test_settings_remains_above_toolbars_when_full_size_requires_overlap(self):
+        from unittest.mock import patch
+        from PyQt6.QtCore import QRect
+        toolbar = self.panel.toolbar_window
+        toolbar.show()
+        with patch.object(self.panel, 'screen_geometry', return_value=QRect(0, 0, 800, 600)), \
+             patch.object(toolbar, 'frameGeometry', return_value=QRect(0, 280, 800, 60)):
+            settings = self._open()
+            self.assertTrue(settings.frameGeometry().intersects(toolbar.frameGeometry()))
+            for _ in range(3):
+                self.panel.heartbeat_refresh()
                 self.app.processEvents()
-                self._open()
-                ov = self._overlap()
-                self.assertTrue(ov.isEmpty(),
-                                f"主面板在{name}时重叠 {ov.width()}x{ov.height()}")
+                self.assertTrue(settings.isVisible())
+                stack = self.panel.floating_stack()
+                self.assertLess(stack.index(settings), stack.index(toolbar))
+
+    def test_reopening_never_uses_an_earlier_compressed_height(self):
+        settings = self._open()
+        wanted = settings.size()
+        settings.resize(settings.width(), 240)
+        settings.hide()
+        self._open()
+        self.assertEqual(settings.size(), wanted)
 
     def test_it_stays_inside_the_screen(self):
         """避让不能把设置页甩到屏幕外——那是彻底点不到，比压住更糟。
@@ -792,43 +802,8 @@ class SettingsPlacementTests(_PanelCase):
                 self.assertLessEqual(geo.bottom(), screen.bottom(),
                                      f"主面板在{name}时设置页下边越出屏幕 {geo}")
 
-    def test_landscape_orientation_also_dodges(self):
-        """横版是最坏的场景：让位必须允许把设置页压矮，光挑方向不够。
-
-        实测横版主面板宽 885，比 800 宽的屏还宽（它本身就左右溢出），所以左右两侧
-        一寸空地都没有。主面板又常被拖到屏幕中间高度，上下各剩三百来 px，也塞不下
-        686 高的设置页——四个方向全军覆没，只挑方向的话必然退回 clamp，也就是压在
-        主面板身上（这一版最早就是这么失败的，重叠 300x54）。
-
-        所以判据是「不重叠 + 不出屏 + 高度还够用」，而不是「高度保持不变」。设置页
-        内部是 QScrollArea，矮一点只是多滚两下。
-        """
-        from PyQt6.QtWidgets import QApplication
-        screen = self.panel.screen_geometry(self.panel) or \
-            QApplication.primaryScreen().availableGeometry()
-        self.panel.set_orientation("landscape")
-        self.app.processEvents()
-        try:
-            # 挪到屏幕中间高度，逼出「上下都不宽裕」的那一档
-            self.panel.move(screen.center().x() - self.panel.width() // 2,
-                            screen.center().y() - self.panel.height() // 2)
-            self.app.processEvents()
-            sp = self._open()
-            ov = self._overlap()
-            geo = sp.geometry()
-            self.assertTrue(ov.isEmpty(),
-                            f"横版下重叠 {ov.width()}x{ov.height()}，"
-                            f"设置页 {geo} 主面板 {self.panel.frameGeometry()}")
-            self.assertGreaterEqual(geo.top(), screen.top(), f"越出屏幕上边 {geo}")
-            self.assertLessEqual(geo.bottom(), screen.bottom(), f"越出屏幕下边 {geo}")
-            self.assertGreaterEqual(geo.height(), self.panel.DODGE_MIN_HEIGHT,
-                                    f"为了让位把设置页压到 {geo.height()}px，没法用了")
-        finally:
-            self.panel.set_orientation("portrait")
-            self.app.processEvents()
-
-    def test_shrinking_to_fit_keeps_the_content_reachable(self):
-        """压矮之后内容不能就此丢掉——得靠滚动条还能滚到底部那几颗键。"""
+    def test_screen_fitting_keeps_long_pages_reachable(self):
+        """小屏上的长页仍能滚动到最后的操作按钮。"""
         from PyQt6.QtWidgets import QApplication
         from PyQt6.QtCore import Qt
         screen = self.panel.screen_geometry(self.panel) or \
@@ -874,49 +849,6 @@ class SettingsPlacementTests(_PanelCase):
             self.panel.set_orientation("portrait")
             self.app.processEvents()
 
-    def test_it_never_shrinks_below_the_usable_floor(self):
-        """空地只剩一条缝时宁可退回原高度，也不能摆出一个几十 px 高的窗口。
-
-        这一条必须自己伪造一块小屏幕。离屏跑的是 800x800，而竖版主面板 394 高、
-        横版 54 高——上下两侧总是有一侧剩 240px 以上，下限根本触发不到（变异实测：
-        把 DODGE_MIN_HEIGHT 改成 1，在真实屏幕尺寸下一条测试都不红）。下限真正管
-        的是矮屏：把屏幕缩到 400x400、主面板 394 高，上下就都只剩十几 px 了。
-        """
-        from PyQt6.QtCore import QRect
-        # 这个 200 是写死的，不能读 self.panel.DODGE_MIN_HEIGHT：那样把常量改小，
-        # 判据会跟着一起松掉，变异照样全绿（丙-4 第一版就是这么漏的）。这里问的是
-        # 「摆出来的窗口还能用吗」，那是产品判据，不该由被测代码自己定义。
-        usable = 200
-        fake = QRect(0, 0, 400, 400)
-        real_geo = self.panel.screen_geometry
-        real_rect = self.panel.geometry()
-        # 主面板 150x394 摆在 y=20：上方空地 13px（正数但远不够用），下方是负数，
-        # 左右两侧都不到 300 宽——四块空地全废，只能退回原高度。
-        fake = QRect(0, 0, 400, 400)
-        fake_panel_geo = QRect(100, 20, 150, 394)
-        real_geo = self.panel.screen_geometry
-        real_panel_geo = self.panel.geometry
-        real_frame_geo = self.panel.frameGeometry
-        # 在offscreen模式下setGeometry不生效，直接mock geometry()和frameGeometry()
-        self.panel.geometry = lambda: fake_panel_geo
-        self.panel.frameGeometry = lambda: fake_panel_geo
-        self.panel.screen_geometry = lambda *_a, **_k: fake
-        try:
-            x, y, height = self.panel._dodge_main_panel(300, 600, gap=8)
-            self.assertGreaterEqual(
-                height, usable,
-                f"让位让出了一条 {height}px 高的缝，那还不如不让。"
-                f"落点 ({x},{y}) 主面板 {self.panel.frameGeometry()} 屏幕 {fake}")
-            # 这块屏幕上四个方向都不够，唯一正确的答案是原样退回
-            self.assertEqual(height, 600,
-                             f"四块空地都不够用，却还是压矮到 {height}px 摆了出去")
-        finally:
-            self.panel.screen_geometry = real_geo
-            self.panel.geometry = real_panel_geo
-            self.panel.frameGeometry = real_frame_geo
-            self.app.processEvents()
-
-
     def test_submenu_anchoring_still_works(self):
         """抽出 anchor_for 之后，子菜单的锚点解析不能跟着坏掉。
 
@@ -933,99 +865,6 @@ class SettingsPlacementTests(_PanelCase):
             self.assertIs(result, self.panel.btn_pen,
                           f"classic模式下应返回btn_pen，实际返回{result}")
 
-    def test_reopening_keeps_it_clear(self):
-        """关掉再开、以及主面板挪过位置之后再开，都要重新避让。"""
-        self._open()
-        self.panel.settings_panel.hide()
-        self.app.processEvents()
-        moved = self.panel.settings_panel.pos()
-        self.panel.move(self.panel.x() + 120, self.panel.y() + 60)
-        self.app.processEvents()
-        self._open()
-        self.assertTrue(self._overlap().isEmpty(), "主面板挪过之后再开又压上了")
-        self.assertNotEqual(self.panel.settings_panel.pos(), moved,
-                            "主面板都挪了 120px，设置页却停在老位置，说明落点没重算")
-
-
-    def test_switching_orientation_re_dodges(self):
-        """换方向的尺寸变化比换 UI 模式更大（竖版 150 宽 ↔ 横版几百宽）。
-
-        主面板必须先挪离 y=0：贴顶时竖版让位把设置页开在 y≈190，而横版主面板只有
-        54px 高、占 y=0..53，两者本来就错开，压不上——这条测试的第一版就停在 @0,0，
-        变异（删掉换方向后的重新让位）照样全绿。挪到竖直居中之后，横版那道横条正好
-        扫过设置页所在的高度，不重新让位就是 300x54 的重叠（实测）。
-        """
-        screen = self.panel.screen_geometry(self.panel)
-        self.panel.set_orientation("portrait")
-        self.app.processEvents()
-        self.panel.move(screen.left(), screen.center().y() - 200)
-        self.app.processEvents()
-        self._open()
-        self.assertTrue(self._overlap().isEmpty(), "竖版下开就压上了")
-        self.panel.set_orientation("landscape")
-        self.app.processEvents()
-        ov = self._overlap()
-        self.assertTrue(ov.isEmpty(),
-                        f"转横版之后重叠 {ov.width()}x{ov.height()}；"
-                        f"设置页 {self.panel.settings_panel.geometry()}，"
-                        f"主面板 {self.panel.frameGeometry()}")
-        self.panel.set_orientation("portrait")
-        self.app.processEvents()
-        self.assertTrue(self._overlap().isEmpty(), "转回竖版之后又压上了")
-
-    def test_dragging_the_main_panel_takes_the_settings_page_along(self):
-        """拖动主面板时设置页要跟着让位，跟子菜单同一个规矩（用户原话）。
-
-        走 mouseMoveEvent 真事件，不直接调 reposition_settings_panel——后者是实现
-        细节，测它等于测「我调了我自己」。这里问的是「拖的时候会不会跟」。
-        """
-        from PyQt6.QtCore import QPoint, QPointF, Qt
-        from PyQt6.QtGui import QMouseEvent
-        self.panel.set_orientation("portrait")
-        self.app.processEvents()
-        self._open()
-        start = self.panel.pos()
-        self.panel._drag_offset = QPoint(10, 10)
-        before = self.panel.settings_panel.pos()
-        target = QPointF(start.x() + 260 + 10, start.y() + 40 + 10)
-        ev = QMouseEvent(QMouseEvent.Type.MouseMove, QPointF(10, 10), target,
-                         Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton,
-                         Qt.KeyboardModifier.NoModifier)
-        self.panel.mouseMoveEvent(ev)
-        self.app.processEvents()
-        self.panel._drag_offset = None
-        self.assertNotEqual(self.panel.pos(), start, "主面板没被拖动，前提不成立")
-        ov = self._overlap()
-        self.assertTrue(ov.isEmpty(),
-                        f"拖完之后重叠 {ov.width()}x{ov.height()}；设置页停在老位置了")
-        self.assertNotEqual(self.panel.settings_panel.pos(), before,
-                            "主面板拖走了，设置页一动不动——它没跟着让位")
-
-    def test_re_dodging_can_grow_back(self):
-        """让位压矮过之后，挪到宽裕的地方要能长回去，不能越摆越矮。
-
-        这一条防的是「拿 panel.height() 再算一遍想要多高」：那时窗口已经被上一次
-        让位压矮了，再算只会更矮，反复摆位就单调递减收不回来。所以想要的高度必须
-        在打开时记下来，之后每次让位都拿那个原始值去要。
-        """
-        from PyQt6.QtCore import QRect
-        from unittest import mock
-        self.panel.set_orientation("landscape")
-        self.app.processEvents()
-        # 先制造一次「被压矮」：横版主面板停在屏幕中间高度，上下都塞不下整页
-        screen = self.panel.screen_geometry(self.panel)
-        self.panel.move(screen.left(), screen.center().y() - self.panel.height() // 2)
-        self.app.processEvents()
-        self._open()
-        squeezed = self.panel.settings_panel.height()
-        # 再挪到贴顶：下方一整片空地，页面应该长回去
-        self.panel.move(screen.left(), screen.top())
-        self.app.processEvents()
-        self.panel.reposition_settings_panel()
-        self.app.processEvents()
-        grown = self.panel.settings_panel.height()
-        self.assertGreater(grown, squeezed,
-                           f"压矮到 {squeezed}px 之后挪到宽裕处仍是 {grown}px，长不回来")
 
 
 if __name__ == "__main__":

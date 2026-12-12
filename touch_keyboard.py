@@ -13,7 +13,8 @@ Two backends, because neither covers every machine:
   which in practice means machines with a touch digitizer.
 * **osk.exe** -- the classic On-Screen Keyboard. Ancient, but it shows up on any
   desktop and sends real WM_KEYDOWN/WM_CHAR to the focused window, which is all
-  we need. Used when TabTip declines to appear.
+  we need. Selected up front on machines without a touch digitizer, not as an
+  automatic second launch when the touch pane is slow.
 
 Three Windows details drive the shape of this module; all three were found the
 hard way, and getting any of them wrong makes the keyboard button do nothing:
@@ -82,26 +83,114 @@ SM_MAXIMUMTOUCHES = 95
 
 SEE_MASK_NOCLOSEPROCESS = 0x00000040
 SEE_MASK_FLAG_NO_UI = 0x00000400
-PROCESS_TERMINATE = 0x0001
-SYNCHRONIZE = 0x00100000
 WAIT_TIMEOUT = 0x00000102
 
-# How long to let a freshly launched keyboard turn into a visible window.
 LAUNCH_SETTLE_S = 0.6
-VISIBLE_TIMEOUT_S = 2.5
-# How long to wait for a closed keyboard process to actually go away before
-# resorting to TerminateProcess.
-SHUTDOWN_GRACE_S = 1.2
+REQUEST_TIMEOUT_S = 5.8
 
-# PIDs of keyboard processes this process started, so shutdown can clean up
-# exactly what we launched and nothing else. A keyboard the user had already
-# opened before us is deliberately left alone -- see shutdown().
-_OUR_PIDS = set()
+# Keep the ShellExecute process handles. A PID alone may later belong to a
+# different process; close windows only for still-live handles we acquired.
+_owned_processes = {}
 
 # Monotonic deadline for a COM toggle owed to a TabTip we just launched, or None.
 # See show_tabtip(): the settle time is waited out by pump() on the caller's
 # timer instead of by sleeping on the UI thread.
 _toggle_due_at = None
+_target_hwnd = 0
+_input_pane_wait = False
+_input_pane_expires = 0.
+_osk_wait = False
+_tabtip_focus_wait = False
+_osk_launched_until = 0.
+_accepted_pane_hwnd = 0
+
+
+def _at_target(hwnd):
+    if not hwnd:
+        return False
+    try:
+        user = ctypes.windll.user32
+        user.GetForegroundWindow.restype = wintypes.HWND
+        user.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+        user.GetAncestor.restype = wintypes.HWND
+        user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        user.GetWindowThreadProcessId.restype = wintypes.DWORD
+        foreground = user.GetForegroundWindow()
+        owner = wintypes.DWORD()
+        root = user.GetAncestor(hwnd, 2)
+        return bool(root and foreground and root == user.GetAncestor(foreground, 2)
+                    and user.GetWindowThreadProcessId(root, ctypes.byref(owner))
+                    and owner.value == os.getpid())
+    except (OSError, AttributeError, ValueError):
+        return False
+
+
+def set_target_window(hwnd):
+    """Bind a request to the actual focused editor window, never the desktop."""
+    global _target_hwnd
+    _target_hwnd = int(hwnd or 0)
+
+
+def _com_method(interface, slot, result, *arguments):
+    table = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))
+    return ctypes.WINFUNCTYPE(result, ctypes.c_void_p, *arguments)(table[0][slot])
+
+
+def _release(interface):
+    if interface:
+        _com_method(interface, 2, ctypes.c_ulong)(interface)
+
+
+def _try_show_input_pane(hwnd, *, showing=True):
+    """Request the Windows pane. None means the modern API is unavailable."""
+    if not hwnd:
+        return None
+    if not launch_allowed():
+        return False
+    if (os.environ.get('MYSCREENDRAW_NO_KEYBOARD') == '1' or
+            os.environ.get('QT_QPA_PLATFORM', '').split(':')[0] == 'offscreen'):
+        return False
+    if showing and not _at_target(hwnd):
+        return False
+    factory, pane, name = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+    initialized = False
+    try:
+        api = ctypes.WinDLL('combase')
+        api.RoInitialize.argtypes = [ctypes.c_uint]
+        api.RoInitialize.restype = ctypes.c_long
+        result = api.RoInitialize(0)  # UI thread STA; tolerate existing MTA.
+        initialized = result >= 0
+        if not initialized and result != -2147417850:  # RPC_E_CHANGED_MODE
+            return False
+        api.WindowsCreateString.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p)]
+        api.WindowsCreateString.restype = ctypes.c_long
+        runtime_class = 'Windows.UI.ViewManagement.InputPane'
+        if api.WindowsCreateString(runtime_class, len(runtime_class), ctypes.byref(name)) < 0:
+            return False
+        api.RoGetActivationFactory.argtypes = [ctypes.c_void_p, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)]
+        api.RoGetActivationFactory.restype = ctypes.c_long
+        interop = _guid('{75CF2C57-9195-4931-8332-F0B409E916AF}')
+        if api.RoGetActivationFactory(name, ctypes.byref(interop), ctypes.byref(factory)) < 0:
+            return None
+        pane2 = _guid('{8A6B3F26-7090-4793-944C-C3F2CDE26276}')
+        get_for_window = _com_method(factory, 6, ctypes.c_long, wintypes.HWND,
+                                    ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p))
+        if get_for_window(factory, wintypes.HWND(hwnd), ctypes.byref(pane2), ctypes.byref(pane)) < 0:
+            return False
+        accepted = ctypes.c_ubyte()
+        request = _com_method(pane, 6 if showing else 7, ctypes.c_long, ctypes.POINTER(ctypes.c_ubyte))
+        return request(pane, ctypes.byref(accepted)) >= 0 and bool(accepted.value)
+    except (OSError, AttributeError, ValueError):
+        return False
+    finally:
+        _release(pane)
+        _release(factory)
+        if name:
+            api.WindowsDeleteString.argtypes = [ctypes.c_void_p]
+            api.WindowsDeleteString.restype = ctypes.c_long
+            api.WindowsDeleteString(name)
+        if initialized:
+            api.RoUninitialize()
 
 
 class _GUID(ctypes.Structure):
@@ -271,8 +360,13 @@ def _candidates():
 
 def backend():
     """Which keyboard is on screen right now: 'tabtip', 'osk' or None."""
+    global _osk_launched_until
     for name, hwnd in _candidates():
         if _showing(hwnd):
+            if name == 'osk':
+                # Visibility ends the outstanding launch. After the user
+                # dismisses it, a fresh request must be able to open it again.
+                _osk_launched_until = 0.
             return name
     return None
 
@@ -302,15 +396,7 @@ def launch_allowed():
 
 
 def _shell_execute(path):
-    """Launch via the shell, which is the only way these two exes will start.
-
-    SW_SHOWNOACTIVATE keeps the keyboard from stealing activation from the panel
-    that is about to receive its characters.
-
-    ShellExecuteExW rather than ShellExecuteW so the child's PID can be recorded:
-    closing a keyboard window is not the same as ending its process, and on exit we
-    have to do both -- but only for processes we started ourselves.
-    """
+    """Launch via the shell and retain the process handle when supplied."""
     if not launch_allowed():
         return False
     try:
@@ -324,12 +410,7 @@ def _shell_execute(path):
             return False
         handle = info.hProcess
         if handle:
-            try:
-                pid = ctypes.windll.kernel32.GetProcessId(wintypes.HANDLE(handle))
-                if pid:
-                    _OUR_PIDS.add(int(pid))
-            finally:
-                ctypes.windll.kernel32.CloseHandle(wintypes.HANDLE(handle))
+            _remember_process(handle)
         return True
     except Exception:
         return False
@@ -343,13 +424,19 @@ def _invoke_com():
         ole32 = ctypes.windll.ole32
     except Exception:
         return False
+    initialized = False
+    interface = ctypes.c_void_p()
     try:
-        if ole32.CoInitialize(None) < 0:
+        result = ole32.CoInitialize(None)
+        initialized = result >= 0
+        if not initialized and result != -2147417850:
             return False
     except Exception:
         return False
     try:
-        interface = ctypes.c_void_p()
+        ole32.CoCreateInstance.argtypes = [ctypes.POINTER(_GUID), ctypes.c_void_p,
+            ctypes.c_ulong, ctypes.POINTER(_GUID), ctypes.POINTER(ctypes.c_void_p)]
+        ole32.CoCreateInstance.restype = ctypes.c_long
         result = ole32.CoCreateInstance(
             ctypes.byref(_guid(_CLSID_UIHostNoLaunch)), None, CLSCTX_LOCAL_SERVER,
             ctypes.byref(_guid(_IID_ITipInvocation)), ctypes.byref(interface))
@@ -359,33 +446,48 @@ def _invoke_com():
         vtable = ctypes.cast(interface, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))
         toggle_address = vtable[0][3]
         toggle = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p)(toggle_address)
-        desktop = ctypes.windll.user32.GetDesktopWindow()
-        return toggle(interface, ctypes.c_void_p(desktop)) >= 0
+        get_foreground = ctypes.windll.user32.GetForegroundWindow
+        get_foreground.restype = wintypes.HWND
+        target = _target_hwnd or get_foreground()
+        return toggle(interface, ctypes.c_void_p(target)) >= 0
     except Exception:
         return False
     finally:
         try:
-            ole32.CoUninitialize()
+            _release(interface)
+            if initialized:
+                ole32.CoUninitialize()
         except Exception:
             pass
 
 
-def show_tabtip():
-    """Best effort at raising TabTip. Returns True if the attempt was made.
+def _ask_input_pane(hwnd):
+    global _accepted_pane_hwnd
+    accepted = _try_show_input_pane(hwnd)
+    if accepted is True:
+        _accepted_pane_hwnd = hwnd
+    return accepted
 
-    Order matters and is not obvious: the process must exist before the COM class
-    is registered, so a cold machine needs the exe launched *first* and the COM
-    toggle issued after. Conversely the toggle is a *toggle*, so it must not be
-    fired when the keyboard is already showing.
 
-    Never blocks. 5.4.0 slept up to LAUNCH_SETTLE_S here waiting for the freshly
-    launched process to register ITipInvocation -- on the UI thread, inside the
-    text-edit entry path, so every re-entry froze the whole app for that long on
-    exactly the touch devices where this branch runs. The wait is now owed rather
-    than taken: :func:`pump` issues the toggle from the caller's existing timer.
-    """
-    if backend() == "tabtip":
+def show_tabtip(*, adopt_visible=True):
+    """Use the idempotent Windows input pane, or one legacy request if absent."""
+    global _input_pane_wait, _input_pane_expires, _tabtip_focus_wait
+    if is_visible():
+        return adopt_visible
+    if toggle_pending():
         return True
+    if _target_hwnd and not _at_target(_target_hwnd):
+        _tabtip_focus_wait = True
+        _input_pane_expires = time.monotonic() + REQUEST_TIMEOUT_S
+        _owe_toggle()
+        return True
+    if _ask_input_pane(_target_hwnd) is not None:
+        _input_pane_wait = True
+        _input_pane_expires = time.monotonic() + REQUEST_TIMEOUT_S
+        _owe_toggle()
+        return True
+    # Legacy TabTip needs its process and COM server before a single Toggle.
+    # Do not fall back to this when the modern pane is present but not yet visible.
     if not tabtip_running():
         path = _first_existing(TABTIP_PATHS)
         if path and _shell_execute(path):
@@ -407,8 +509,9 @@ def _forget_toggle():
     Without this a toggle owed from an earlier request would fire after the user
     closed the panel and pop the keyboard back onto their screen.
     """
-    global _toggle_due_at
+    global _toggle_due_at, _input_pane_wait, _osk_wait, _tabtip_focus_wait
     _toggle_due_at = None
+    _input_pane_wait = _osk_wait = _tabtip_focus_wait = False
 
 
 def toggle_pending():
@@ -434,35 +537,90 @@ def pump():
     Returns True if a toggle was issued by this call. Replaces the blocking wait
     that used to sit inside :func:`show_tabtip`.
     """
-    global _toggle_due_at
     if _toggle_due_at is None:
         return False
-    if backend() == "tabtip":
-        _toggle_due_at = None       # already up; the toggle would dismiss it
+    if not launch_allowed() or is_visible():
+        _forget_toggle()
         return False
-    # Toggle as soon as the process is up, or give up waiting at the deadline and
-    # try anyway -- a failed toggle is recoverable, a permanently owed one is not.
-    if not tabtip_running() and time.monotonic() < _toggle_due_at:
+    now = time.monotonic()
+    if _input_pane_wait or _osk_wait or _tabtip_focus_wait:
+        if now >= _input_pane_expires:
+            _forget_toggle()
+            return False
+        if _target_hwnd and not _at_target(_target_hwnd):
+            return False
+        if _osk_wait or _tabtip_focus_wait:
+            resume = show_osk if _osk_wait else show_tabtip
+            _forget_toggle()
+            return resume()
+        if now < _toggle_due_at:
+            return False
+        # TryShow is idempotent. A late pane must never be followed by Toggle.
+        _owe_toggle()
+        return bool(_ask_input_pane(_target_hwnd))
+    if _target_hwnd and not _at_target(_target_hwnd):
+        if now >= _toggle_due_at:
+            _forget_toggle()
         return False
-    _toggle_due_at = None
+    if not tabtip_running() and now < _toggle_due_at:
+        return False
+    _forget_toggle()
     return _invoke_com()
 
 
-def show_osk():
-    """Raise the classic On-Screen Keyboard. Returns True if the attempt was made."""
-    if backend() == "osk":
+def show_osk(*, adopt_visible=True):
+    """Request the classic keyboard only once its editor can accept characters."""
+    global _osk_wait, _input_pane_expires, _osk_launched_until
+    if is_visible():
+        return adopt_visible
+    if toggle_pending() or time.monotonic() < _osk_launched_until:
         return True
     path = _first_existing(OSK_PATHS)
     if not path:
         return False
-    return _shell_execute(path)
+    if _target_hwnd and not _at_target(_target_hwnd):
+        _osk_wait = True
+        _input_pane_expires = time.monotonic() + REQUEST_TIMEOUT_S
+        _owe_toggle()
+        return True
+    if not _shell_execute(path):
+        return False
+    # ShellExecute returns before OSK has a window. Reopening another editor
+    # in this interval must adopt the launch, even if it cancelled its timers.
+    _osk_launched_until = time.monotonic() + REQUEST_TIMEOUT_S
+    return True
 
 
-def hide_backend(name):
+def _window_pid(hwnd):
+    try:
+        pid = wintypes.DWORD()
+        proc = ctypes.windll.user32.GetWindowThreadProcessId
+        proc.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+        proc.restype = wintypes.DWORD
+        return pid.value if proc(wintypes.HWND(hwnd), ctypes.byref(pid)) else 0
+    except (OSError, AttributeError, ValueError):
+        return 0
+
+
+def hide_owned_osk():
+    """Do not close a classic accessibility keyboard started outside the app."""
+    global _osk_launched_until
+    if not hide_backend('osk', owned_only=True):
+        return False
+    # Late cleanup may see and close OSK before backend() ever sees it.
+    _osk_launched_until = 0.
+    return True
+
+
+def hide_backend(name, *, owned_only=False):
     """Close one specific backend, leaving the other alone."""
     if not launch_allowed():
         return False
-    candidates = [(found, hwnd) for found, hwnd in _candidates() if found == name]
+    ours = launched_pids() if owned_only else None
+    if owned_only and not ours:
+        return False
+    candidates = [(found, hwnd) for found, hwnd in _candidates()
+                  if found == name and (ours is None or _window_pid(hwnd) in ours)]
     visible = [hwnd for _found, hwnd in candidates if _showing(hwnd)]
     if not visible:
         return False
@@ -471,7 +629,7 @@ def hide_backend(name):
     targets = list(visible)
     if name == "tabtip":
         targets.extend(hwnd for hwnd in _find_all(TABTIP_WINDOW_CLASS)
-                       if hwnd not in targets)
+                       if hwnd not in targets and (ours is None or _window_pid(hwnd) in ours))
     closed = False
     for hwnd in targets:
         try:
@@ -499,30 +657,24 @@ def enforce_single(keep):
     return closed
 
 
+def request(prefer=None):
+    """Return the family requested or already in flight, not a borrowed window."""
+    if not launch_allowed() or not available() or is_visible():
+        return None
+    if _osk_wait or time.monotonic() < _osk_launched_until:
+        return 'osk'
+    if toggle_pending():
+        return 'tabtip'
+    selected = prefer or preferred_backend()
+    if selected not in ('tabtip', 'osk'):
+        return None
+    start = show_tabtip if selected == 'tabtip' else show_osk
+    return selected if start(adopt_visible=False) else None
+
+
 def show(prefer=None):
-    """Ask for an on-screen keyboard. Returns True if an attempt was made.
-
-    Never blocks: no waiting for the keyboard to appear, no second backend. 5.3.2
-    got both wrong, and 5.4.0 half-undid the first -- this docstring already said
-    "does NOT wait" while show_tabtip() slept up to LAUNCH_SETTLE_S on the UI
-    thread, which is what made entering a text box freeze for the better part of a
-    second on touch devices. The settle wait now runs on the caller's timer via
-    :func:`pump`. Why waiting here was wrong in the first place:
-
-    A cold-started osk.exe needs about a second to draw itself, and the old code
-    gave up after 0.6s and launched the other backend too -- so the user saw
-    TabTip appear, vanish, and osk take its place. Worse, the cutoff sat right at
-    osk's real launch time, making it a coin flip: warm it appeared in ~0.45s and
-    nothing seemed wrong, cold it took ~1.0s and two keyboards showed up.
-
-    Escalation is the caller's job, on a timer, via :func:`escalate`. That keeps
-    the UI thread free and gives the first backend a realistic amount of time.
-    """
-    if not available() or not launch_allowed():
-        return False
-    if is_visible():
-        return True
-    return show_tabtip() if (prefer or preferred_backend()) == "tabtip" else show_osk()
+    """Legacy boolean result; the GUI uses request() to track the actual family."""
+    return bool(launch_allowed() and available() and (is_visible() or request(prefer)))
 
 
 def preferred_backend():
@@ -564,62 +716,84 @@ def escalate(tried=("tabtip",)):
     return None
 
 
-def hide():
-    """Close whichever on-screen keyboard is up."""
-    # A toggle owed from an earlier request must not survive a dismissal, or it
-    # would fire afterwards and put the keyboard back on screen by itself.
+def _hide_input_pane():
+    global _accepted_pane_hwnd
+    hwnd, _accepted_pane_hwnd = _accepted_pane_hwnd, 0
+    # A different editor may already be focused. TryHide only the pane whose
+    # window received our accepted show request; never close shared TextInputHost.
+    return bool(hwnd and _window_pid(hwnd) == os.getpid()
+                and _try_show_input_pane(hwnd, showing=False))
+
+
+def hide(which=None):
+    """Cancel pending work and dismiss the specified keyboard if we own it."""
     _forget_toggle()
-    # Do not short-circuit: both visible backends need dismissal.
-    closed = [hide_backend(name) for name in ("tabtip", "osk")]
-    return any(closed)
+    if which == 'tabtip':
+        return _hide_input_pane() or hide_backend('tabtip', owned_only=True)
+    if which == 'osk':
+        return hide_owned_osk()
+    # Historical low-level entry point, not used by the editor lifecycle.
+    return any([hide('tabtip'), hide('osk')])
+
+
+def _close_handle(handle):
+    try:
+        close = ctypes.windll.kernel32.CloseHandle
+        close.argtypes = [wintypes.HANDLE]
+        close.restype = wintypes.BOOL
+        close(wintypes.HANDLE(handle))
+    except Exception:
+        pass
+
+
+def _remember_process(handle):
+    try:
+        get_pid = ctypes.windll.kernel32.GetProcessId
+        get_pid.argtypes = [wintypes.HANDLE]
+        get_pid.restype = wintypes.DWORD
+        pid = get_pid(wintypes.HANDLE(handle))
+    except Exception:
+        pid = 0
+    if not pid:
+        _close_handle(handle)
+        return
+    launched_pids()  # reap finished handles instead of accumulating them
+    previous = _owned_processes.get(pid)
+    _owned_processes[pid] = handle
+    if previous is not None:
+        _close_handle(previous)
+
+
+def _handle_alive(handle):
+    try:
+        wait = ctypes.windll.kernel32.WaitForSingleObject
+        wait.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        wait.restype = wintypes.DWORD
+        return wait(wintypes.HANDLE(handle), 0) == WAIT_TIMEOUT
+    except Exception:
+        return False
 
 
 def launched_pids():
-    """PIDs of keyboard processes this process started. Copy, so callers can't mutate."""
-    return set(_OUR_PIDS)
-
-
-def _process_alive(pid):
-    try:
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(SYNCHRONIZE, False, int(pid))
-        if not handle:
-            return False
-        try:
-            # A live process never signals; an exited one signals immediately.
-            return kernel32.WaitForSingleObject(wintypes.HANDLE(handle), 0) == WAIT_TIMEOUT
-        finally:
-            kernel32.CloseHandle(wintypes.HANDLE(handle))
-    except Exception:
-        return False
-
-
-def _terminate(pid):
-    try:
-        kernel32 = ctypes.windll.kernel32
-        handle = kernel32.OpenProcess(PROCESS_TERMINATE | SYNCHRONIZE, False, int(pid))
-        if not handle:
-            return False
-        try:
-            return bool(kernel32.TerminateProcess(wintypes.HANDLE(handle), 0))
-        finally:
-            kernel32.CloseHandle(wintypes.HANDLE(handle))
-    except Exception:
-        return False
+    """PIDs proved live by their original handles, not reopened by PID."""
+    for pid, handle in tuple(_owned_processes.items()):
+        if not _handle_alive(handle):
+            del _owned_processes[pid]
+            _close_handle(handle)
+    return set(_owned_processes)
 
 
 def _close_all_windows():
-    """Post SC_CLOSE to every keyboard window that exists, showing or not.
-
-    Deliberately not gated on :func:`_showing`, unlike :func:`hide`. A TabTip that
-    is merely DWM-cloaked still has a live window and a live process; skipping it
-    because it is "not visible" is exactly how a keyboard survives our exit and is
-    left sitting on the desktop.
-    """
+    """Close process-owned keyboard windows, including cloaked controllers."""
     closed = []
     if not launch_allowed():
         return closed
+    ours = launched_pids()
+    if not ours:
+        return closed
     for name, hwnd in _candidates():
+        if _window_pid(hwnd) not in ours:
+            continue
         try:
             if ctypes.windll.user32.PostMessageW(
                     wintypes.HWND(hwnd), WM_SYSCOMMAND, SC_CLOSE, 0):
@@ -630,43 +804,23 @@ def _close_all_windows():
 
 
 def shutdown():
-    """Take the on-screen keyboard down for good, on the way out of the app.
-
-    Closing the window is not enough on either backend. osk.exe usually does exit
-    on SC_CLOSE but is not guaranteed to; TabTip normally just re-cloaks itself and
-    keeps running, so the user is left with a keyboard that pops back up on the next
-    text field they touch, with our app gone and nothing to dismiss it.
-
-    So: close every keyboard window, give the processes a moment to leave on their
-    own, then terminate whatever we started that is still alive.
-
-    Only PIDs from :func:`_shell_execute` are terminated. If the user had a keyboard
-    open before launching us -- a touch-only tablet may well keep one docked -- it is
-    not ours to kill, and killing it would be a worse bug than leaving it.
-
-    Returns (closed_backends, terminated_pids). Never raises: this runs during
-    application teardown, where an exception would turn a clean exit into a crash.
-    """
-    closed, terminated = [], []
+    """Dismiss scoped windows without ever terminating a shared system process."""
+    global _target_hwnd, _osk_launched_until
+    closed = []
     try:
         _forget_toggle()
-        closed = _close_all_windows()
-        ours = [pid for pid in _OUR_PIDS if _process_alive(pid)]
-        if ours:
-            deadline = time.monotonic() + SHUTDOWN_GRACE_S
-            while time.monotonic() < deadline:
-                ours = [pid for pid in ours if _process_alive(pid)]
-                if not ours:
-                    break
-                time.sleep(0.05)
-        terminated = [pid for pid in ours if _terminate(pid)]
+        if _hide_input_pane():
+            closed.append('tabtip')
+        closed.extend(_close_all_windows())
     except Exception:
         pass
     finally:
-        # 清空即便中途出错：留着已经处理过的 PID，只会让下一次 shutdown 去杀一个可能
-        # 已经被系统复用的 PID。
-        _OUR_PIDS.clear()
-    return closed, terminated
+        for handle in _owned_processes.values():
+            _close_handle(handle)
+        _owned_processes.clear()
+        _target_hwnd = 0
+        _osk_launched_until = 0.
+    return closed, []
 
 
 def keyboard_rect():

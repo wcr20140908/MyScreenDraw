@@ -46,14 +46,33 @@ def test_readable_card_can_shrink_into_clear_slot():
     assert result.height() >= 200
 
 
-def test_message_box_has_no_native_title_and_avoids_settings(document):
+def test_message_box_has_no_native_title_and_avoids_settings_when_space_allows(document, monkeypatch):
+    from types import SimpleNamespace
     panel, _ = document
+    area = QRect(0, 0, 1920, 1080)
+    monkeypatch.setattr(panel, 'screen_geometry', lambda *_: QRect(area))
+    monkeypatch.setattr(panel.logo_window, 'screen', lambda: SimpleNamespace(availableGeometry=lambda: QRect(area)))
     panel.open_settings_panel()
     box = QMessageBox(QMessageBox.Icon.Information, 'Title', 'Message', parent=panel)
     box.show()
     QApplication.processEvents()
     assert box.windowFlags() & Qt.WindowType.FramelessWindowHint
     assert not box.frameGeometry().intersects(panel.settings_panel.frameGeometry())
+    box.close()
+
+
+def test_message_actions_stay_on_screen_when_settings_occupies_a_small_display(document):
+    panel, _ = document
+    panel.open_settings_panel()
+    box = QMessageBox(QMessageBox.Icon.Information, 'Title', 'Message', parent=panel)
+    box.setStandardButtons(QMessageBox.StandardButton.Ok)
+    box.show()
+    QApplication.processEvents()
+    area = QApplication.primaryScreen().availableGeometry()
+    assert area.contains(box.frameGeometry())
+    button = box.button(QMessageBox.StandardButton.Ok)
+    assert button.isVisible() and button.isEnabled()
+    assert box.rect().contains(QRect(button.mapTo(box, QPoint()), button.size()))
     box.close()
 
 

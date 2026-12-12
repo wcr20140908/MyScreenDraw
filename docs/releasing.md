@@ -1,6 +1,6 @@
 # 构建与发布
 
-更新于 **2026-11-28**。源码、Windows 版本资源以及 `build.ps1` / `create_release.ps1` 的版本门禁均为 **6.4.0**。6.4.0 正式包已完成封存、Ed25519 更新签名、GitHub / GitCode 发布及匿名下载核对，见[正式发布记录](release-publication-6.4.0-2026-11-28.md)。[历史收尾记录](release-closeout-6.4.0-2026-11-28.md)中的 `ci_validation_only` 包仍作为早期候选保留。
+更新于 **2026-12-12**。源码、Windows 版本资源及 `build.ps1` 当前为 **6.5.0-beta.1**；`create_release.ps1` 仍保留正式版 **6.4.0** 门禁，不是当前开发版的发布入口。6.4.0 正式包已完成封存、Ed25519 更新签名、GitHub / GitCode 发布及匿名下载核对，见[正式发布记录](release-publication-6.4.0-2026-11-28.md)。[历史收尾记录](release-closeout-6.4.0-2026-11-28.md)中的 `ci_validation_only` 包仍作为早期候选保留。
 
 本页说明维护者执行发布时的流程。6.4.0 实际发行保留已验收程序字节，重新生成正式清单和固定 ZIP，经两次启动、解压核对、发布专项测试后使用正式封存入口验收，再绑定提交签名发布。6.3.0 的已发布证据保存在[历史验收记录](release-validation-6.3.0.md)，不要移动旧标签或替换旧附件。
 
@@ -14,11 +14,21 @@ python -m pip install -r requirements.lock -r requirements-build.lock -r require
 
 运行依赖、构建工具、测试工具分别由三个锁文件管理；OCR 组件另用 `requirements-ocr.lock`，不加入主程序包。固定依赖不等于跨机器生成相同 EXE；固定归档只证明对相同输入树采用规定压缩器可以复现 ZIP。
 
+6.5.0 构建另需 .NET 8 SDK 或支持 `net8.0` 的更新 SDK，用于生成随应用提供的 ClassIsland 配套插件。`build.ps1` 调用 `scripts/bundle_classisland_plugin.py` 后才记录源码快照；脚本生成 `assets/classisland/ClassIsland.MyScreenDraw.cipx` 和 `bundle.json`。单独开发可运行 `python scripts/bundle_classisland_plugin.py --dotnet <dotnet.exe路径>`。应用使用者不需要安装 SDK。
+
+`MyScreenDraw.spec` 校验插件包、生产源码摘要与描述文件一致，发布资源清单只允许这两个配套文件。插件生产源码改变后必须重新构建，不得只改摘要绕过校验。该本地插件包不是 6.5.0 应用候选包。
+
 `build.ps1` 会在测试之前删除仓库的 `build/` 和 `dist/`。先保留需要的证据和产物，再在独立工作目录运行。脚本为 pytest 设置 Qt offscreen，但目前不会统一设置 dummy 键盘后端和禁止系统键盘，也只排除三个触控文件；`test_window_stacking.py` 等原生用例需按[测试指南](testing.md)审查。不能把该脚本命令直接当作绝不操作桌面的检查。
+
+## 6.5.0 Beta 1 本地试用候选
+
+这次候选用独立输出目录执行 PyInstaller，不清理仓库已有的 `build/` 和 `dist/`。把许可证放在 EXE 旁，使用 `scripts/ci_frozen_smoke.py` 的预览校验：可接受 `x.y.z-beta.N`，但归档必须标记 `ci_validation_only: true`。原 EXE 和解压 EXE 各做冻结启动检查；固定归档、解压一致性、SHA-256、资源与隐私边界仍校验。见 [本轮验证](beta1-validation-2026-12-12.md)。
+
+下面记录正式流程的脚本步骤；`build.ps1` 当前仍锁定开发版本并调用只接受稳定版本的封存门禁，不要把它当作本地 Beta 校验方式，也不要放宽正式门禁来发布试用包。`create_release.ps1`、签名入口和已发布的 6.4.0 不变。
 
 ## build.ps1 的实际步骤
 
-1. 校验版本为 6.4.0，检查路径边界，清理 `build/`、`dist/`，记录源码快照。
+1. 校验当前开发版本为 6.5.0-beta.1，检查路径边界，清理 `build/`、`dist/`，构建配套插件后记录源码快照。
 2. 执行 pytest，排除 `test_touch_injection.py`、`test_multitouch_injection.py`、`test_multitouch.py`。
 3. 用 `MyScreenDraw.spec` 构建无控制台、禁用 UPX 的 onedir。分析时限制 DLL 来源，检查 Qt 平台、八语翻译、PDF/SVG、TLS 和软件 OpenGL 等必需依赖。
 4. 检查许可证、精确教学资源、软件图标来源及包内容，拒绝用户数据、日志、截图、凭据、裸源码和 OCR 模型混入主包。
@@ -27,7 +37,7 @@ python -m pip install -r requirements.lock -r requirements-build.lock -r require
 7. 用 `portable_archive.py` 打包，检查 ZIP 路径、成员、大小、CRC、x64 PE、清单与哈希；解压并逐文件核对，再离屏启动解压 EXE。
 8. 通过 `release_artifact.py seal` 绑定源码快照、ZIP、EXE 与检查结果；最后提升 ZIP、校验文件及收据，收据作为最后的提交标记。
 
-成功输出是 `dist/MyScreenDraw/`、根目录 `MyScreenDraw-v6.4.0-windows-x64.zip`、同名 `.zip.sha256` 和 `build/release-receipts/` 下的收据。ZIP 根部直接包含 EXE、`_internal`、许可证及清单。收据不是数字签名，生成这些文件也不代表已经发布。
+此流程成功时的输出是 `dist/MyScreenDraw/`、根目录 `MyScreenDraw-v<当前版本>-windows-x64.zip`、同名 `.zip.sha256` 和 `build/release-receipts/` 下的正式验收收据。ZIP 根部直接包含 EXE、`_internal`、许可证及清单。收据不是数字签名，也不代表已经发布。本次 6.5.0 Beta 1 候选不走正式封存。
 
 递归源码、教学资源和图标等打包输入必须与验收一致。源码或资源发生变化后旧收据失效；不要只改校验文件或改名来放行另一个包。正式发布还要求干净工作树、输入由指定提交跟踪，并核对远端提交和标签。
 

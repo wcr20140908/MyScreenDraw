@@ -7,11 +7,13 @@ import re
 from pathlib import Path
 from persistence import atomic_write_json
 from toolbar_layout import normalize_layout
+from palm_eraser import normalize_preferences as normalize_palm_preferences
 
 MAX_BYTES = 65536
 MAX_PROFILES = 3
 PEN_STYLES = frozenset("pen fountain brush calligraphy pencil crayon chalk neon dashed rainbow arrow".split())
 ENUMS = {"theme": {"light", "dark"}, "color_scheme": {"classic", "graphite_teal", "slate_blue", "warm_indigo"}, "pen_style": PEN_STYLES, "board_style": {"WHITE", "BLACK"}, "orientation": {"portrait", "landscape"}, "eraser_type": {"CIRCLE", "STROKE"}}
+ENUMS["toolbar_material"] = {"frost", "mica", "liquid"}
 RANGES = {"pen_width": (1,40), "eraser_size": (1,200), "marker_width": (1,80), "marker_alpha_pct": (10,90), "laser_width": (1,40), "calligraphy_angle": (0,180), "timer_alarm_volume": (0,100), "text_font_size": (8,200), "ui_opacity": (20,100)}
 BOOLEANS = {"smart_shapes", "smart_multitouch", "speed_width", "whiteboard_auto_pen", "submenu_animations_enabled"}
 COLORS = {"pen_color", "marker_color", "laser_color"}
@@ -37,6 +39,8 @@ def normalize_settings(value):
             result[key] = value[key].lower()
     if isinstance(value.get("toolbar_layout"), dict):
         result["toolbar_layout"] = normalize_layout(value["toolbar_layout"])
+    if isinstance(value.get("palm_eraser"), dict):
+        result["palm_eraser"] = normalize_palm_preferences(value["palm_eraser"])
     if isinstance(value.get("pen_profiles"), dict):
         profiles = {}
         for style, item in value["pen_profiles"].items():

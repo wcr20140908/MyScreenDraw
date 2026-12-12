@@ -68,6 +68,7 @@ def test_settings_no_longer_query_or_display_uiaccess(monkeypatch):
     monkeypatch.setattr(ui_access, "is_enabled", lambda: pytest.fail("UIAccess is not a user setting"))
     try:
         panel = main.ControlPanel()
+        panel.canvas = main.DrawingCanvas(panel)
         panel.build_settings_panel()
         labels = panel.settings_panel.findChildren(QLabel)
         assert not any("uiaccess" in label.text().lower() for label in labels)

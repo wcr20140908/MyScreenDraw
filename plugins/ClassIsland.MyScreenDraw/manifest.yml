@@ -1,0 +1,8 @@
+id: myscreendraw.automation
+name: MyScreenDraw 联动
+version: 6.5.0.1
+apiVersion: 2.1.0.1
+description: 在 ClassIsland 中安排 MyScreenDraw 的工具、白板、计时器和课堂操作，并按软件状态触发工作流。
+author: MyScreenDraw
+entranceAssembly: ClassIsland.MyScreenDraw.dll
+readme: README.md

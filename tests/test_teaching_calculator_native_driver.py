@@ -25,14 +25,14 @@ def native_driver():
 def test_current_catalog_counts_and_native_science_plan():
     module = native_driver()
     rows = module.catalog_rows()
-    assert len(rows) == 54
-    assert sum(len(chapter['steps']) for chapter in rows.values()) == 455
+    assert len(rows) == 56
+    assert sum(len(chapter['steps']) for chapter in rows.values()) == 471
     scoped = module.scoped_catalog_rows(rows)
     assert len(scoped) == 48
     assert sum(len(chapter['steps']) for chapter in scoped.values()) == 412
     assert set(rows) - set(scoped) == {
         'c14.ppt_ink', 'c14.ppt_pages', 'c14.background',
-        'c14.ocr', 'c14.classisland', 'c14.profiles'}
+        'c14.ocr', 'c14.classisland', 'c14.profiles', 'c14.palm_eraser', 'c14.dual_whiteboard'}
     science = rows['c12.scientific_calculator']
     assert len(science['steps']) == 11
     assert [module.classify(science['id'], step) for step in science['steps']] == [
@@ -46,7 +46,7 @@ def test_native_self_check_runs_without_gui_or_input():
                               '--self-check'], cwd=ROOT, capture_output=True, text=True, timeout=30)
     assert checked.returncode == 0, checked.stderr
     assert '48 chapters / 412 catalog steps classified' in checked.stdout
-    assert 'UNCOVERED: 6 chapters / 43 catalog steps outside C01-C13:' in checked.stdout
+    assert 'UNCOVERED: 8 chapters / 59 catalog steps outside C01-C13:' in checked.stdout
     assert 'No native chapter, screenshot, or business acceptance has been run.' in checked.stdout
 
 

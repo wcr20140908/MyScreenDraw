@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""All 54 chapters share a private process, real controls and restored parent work."""
+"""All 56 chapters share a private process, real controls and restored parent work."""
+from test_teaching_features import BOARD_CHAPTERS
 from test_teaching_export_process import (
     BRIDGE as EXPORT_BRIDGE, CHAPTERS as EXPORT_CHAPTERS,
     parent_coordinator, practice_request, run_course_process,
@@ -11,7 +12,7 @@ CHAPTERS = EXPORT_CHAPTERS + (
     'c12.magnifier', 'c12.spotlight',
     'c13.layout_theme', 'c13.monitor_audio', 'c13.lifecycle', 'c13.system',
     'c14.ppt_ink', 'c14.ppt_pages', 'c14.background', 'c14.ocr', 'c14.classisland', 'c14.profiles',
-)
+) + BOARD_CHAPTERS
 BRIDGE = EXPORT_BRIDGE.replace('chapters = ' + repr(EXPORT_CHAPTERS), 'chapters = ' + repr(CHAPTERS))
 BRIDGE = BRIDGE.replace("    if engine.phase == 'paused' and current is not None and current.id == 'pause':", """
     if engine.phase == 'paused' and current is not None and current.id == 'pause_resume':
@@ -181,7 +182,7 @@ BRIDGE = BRIDGE.replace('sys.path.insert(0, str(app_dir));',
 
 def test_all_courses_one_process_restores_parent_and_cleans_private_files(parent_coordinator, tmp_path, monkeypatch):
     proof = run_course_process(parent_coordinator, tmp_path, monkeypatch,
-        chapters=CHAPTERS, bridge_source=BRIDGE, expected_steps=454)
+        chapters=CHAPTERS, bridge_source=BRIDGE, expected_steps=470)
     assert proof['c13_paused'] and proof['c13_resumed']
     assert proof['c12_basic_result'] == '5'
     assert proof['c12_scientific_angle'] == 'deg'

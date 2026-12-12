@@ -77,6 +77,7 @@ def frozen_startup(executable):
 
 def validate(directory, output, root=ROOT):
     from version import VERSION
+    preview = '-beta.' in VERSION
     directory, output, root = Path(directory).resolve(), Path(output).resolve(), Path(root).resolve()
     if directory == root or not directory.is_relative_to(root) or output == root or not output.is_relative_to(root) or output.is_relative_to(directory):
         raise ValueError("CI outputs must be isolated descendants of the checkout")
@@ -89,7 +90,7 @@ def validate(directory, output, root=ROOT):
     catalogs = directory / "_internal/PyQt6/Qt6/translations"
     if {path.name.casefold() for path in catalogs.iterdir()} != SUPPORTED_QTBASE_TRANSLATIONS:
         raise ValueError("Frozen Qt translations must be exactly the supported eight")
-    artifact.check_package(directory, VERSION, root)
+    artifact.check_package(directory, VERSION, root, preview=preview)
     executable = directory / "MyScreenDraw.exe"
     before = artifact.sha256(executable)
     frozen_startup(executable)
@@ -103,13 +104,13 @@ def validate(directory, output, root=ROOT):
     create_archive(directory, repeated, excludes=("data", "exports"))
     if artifact.sha256(archive) != artifact.sha256(repeated):
         raise ValueError("Repeated archives are not byte-identical")
-    checked = artifact.validate_release_zip(archive, VERSION, root=root)
+    checked = artifact.validate_release_zip(archive, VERSION, root=root, preview=preview)
     extracted = output / "extracted"
     extracted.mkdir()
     # validate_release_zip has rejected unsafe/duplicate/link members before extraction.
     with zipfile.ZipFile(archive) as stream:
         stream.extractall(extracted)
-    artifact.check_extracted(archive, extracted, VERSION, root=root)
+    artifact.check_extracted(archive, extracted, VERSION, root=root, preview=preview)
     frozen_startup(extracted / "MyScreenDraw.exe")
     checked.update(ci_validation_only=True, zip_bytes=archive.stat().st_size,
                    deterministic_zip=True, frozen_startup=True, extracted_startup=True,

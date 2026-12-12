@@ -283,12 +283,17 @@ class StrokeCompletionUndoTests(MultitouchTestCase):
         self.canvas.redo()
         self.assertIn(b_id, set(self.stroke_ids()), "重做应把这一笔放回来")
 
-    def test_a_tap_that_leaves_no_ink_costs_no_undo_step(self):
-        """两指同时点一下就抬起：没有墨，就不该占撤销步骤。"""
+    def test_each_immediate_pen_dot_has_its_own_undo_step(self):
+        """实时书写落笔就有圆点；两根手指的点各自可以撤销。"""
         self.two_finger_press()
         self.release(1, 100, 100, other=[self.stationary(2, 400, 300)])
         self.release(2, 400, 300)
-        self.assertEqual(self.canvas.undo_stack, [])
+        self.assertEqual(len(self.canvas.undo_stack), 2)
+        self.assertEqual(len(self.canvas.all_segments), 2)
+        self.canvas.undo()
+        self.assertEqual(len(self.canvas.all_segments), 1)
+        self.canvas.undo()
+        self.assertFalse(self.canvas.all_segments)
 
     def test_touch_cancel_commits_the_ink_already_drawn(self):
         self.two_finger_press()
@@ -345,8 +350,9 @@ class PerFingerDwellTests(MultitouchTestCase):
                              "B 还在写，上下文必须活着")
 
     def test_conversion_is_undoable_in_two_steps_per_finger(self):
-        # 第二根手指只负责让事件流进入多指路径，自己不落墨（按下即抬起）
+        # 第二根手指按下即抬起，留下自己的圆点，不能被 A 的撤销吞掉。
         self.two_finger_press(a=(100, 300), b=(700, 700))
+        b_id = self.canvas._pointer_slots[2]["current_stroke_id"]
         self.release(2, 700, 700, other=[self.stationary(1, 100, 300)])
         self.drag(1, [(100 + i * 6, 300 + (i % 2)) for i in range(1, 46)])
         self.expire_dwell(1)
@@ -356,7 +362,10 @@ class PerFingerDwellTests(MultitouchTestCase):
         self.assertTrue(self.canvas.all_segments, "第一次撤销应找回原手绘笔迹")
         self.assertFalse(self.canvas.shape_items)
         self.canvas.undo()
-        self.assertFalse(self.canvas.all_segments, "第二次撤销应回到落笔之前")
+        remaining = self.canvas.all_segments
+        self.assertEqual(len(remaining), 1, "撤销 A 两次后应保留 B 落笔时的圆点")
+        self.assertEqual(remaining[0]["id"], b_id)
+        self.assertTrue(remaining[0]["line"].isNull())
 
     def test_dwell_conversion_lets_the_same_finger_keep_writing(self):
         self.two_finger_press(a=(100, 300), b=(700, 700))

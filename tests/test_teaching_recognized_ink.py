@@ -231,17 +231,18 @@ def test_recognized_ink_waits_for_successful_release_cleanup(ink_host, monkeypat
         host.panel.canvas._drop_pointer(pointer)
 
 
-def test_other_pointer_release_does_not_claim_recognized_ink(ink_host):
+def test_other_pointer_dot_does_not_claim_recognized_ink(ink_host):
     host, records = ink_host
     point, _ = begin_pen(host, 'LINE', 11)
     canvas = host.panel.canvas
     canvas._pointer_press(22, QPoint(530, 400), 1.0)
-    canvas._pointer_release(22, QPoint(530, 400))  # Empty second contact.
-    step(host, 'stroke')
-    assert not records and 11 in canvas._pointer_slots
+    canvas._pointer_release(22, QPoint(530, 400))  # The immediate dot is its own ink.
+    step(host, 'mode')
+    assert records == [('success', {'tool': 'PEN', 'style': 'pen', 'segments': 1}, True)]
+    assert 11 in canvas._pointer_slots
     release_pen(host, point, 11)
     step(host, 'mode')
-    assert len(records) == 1 and not canvas._pointer_slots
+    assert sum(record[2] for record in records) == 1 and not canvas._pointer_slots
 
 
 @pytest.mark.parametrize('pointer', [None, 11], ids=['qt-mouse', 'pointer'])

@@ -241,38 +241,39 @@ class RuntimePaths:
 @dataclass
 class RuntimeContext:
     paths: RuntimePaths
+    embedded: bool = False
     ui_active: bool = field(init=False)
 
     def __post_init__(self) -> None:
-        self.ui_active = not self.paths.practice
+        self.ui_active = not self.paths.practice and not self.embedded
 
     @property
     def global_keyboard(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     @property
     def tray(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     @property
     def updates(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     @property
     def autostart(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     @property
     def usage_tracking(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     @property
     def ordinary_recovery(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     @property
     def desktop_capture(self) -> bool:
-        return not self.paths.practice
+        return not self.paths.practice and not self.embedded
 
     def activate(self) -> None:
         self.ui_active = True

@@ -20,8 +20,8 @@ _MESSAGES = {
     "checksum_mismatch": "组件文件不完整或已损坏，请重新下载。",
     "incompatible_component": "此组件与当前软件不兼容，请下载匹配的官方组件。",
     "self_test_failed": "本地识别自检未通过，组件尚未安装完成。",
-    "not_published": "当前线路尚未提供此识别组件，可切换线路重试或导入官方离线组件包。",
-    "download_failed": "下载失败，请检查网络后重试，或切换下载线路。",
+    "not_published": "两条官方线路均尚未提供此版本的识别组件（404）。请导入官方离线组件包；反复切换线路无法解决资源未发布的问题。",
+    "download_failed": "已尝试两条官方线路，仍无法完成下载。请检查网络后重试，或导入官方离线组件包。",
     "untrusted_download": "下载地址验证失败，未安装组件。",
     "cancelled": "已取消安装，未启用手写识别。",
 }
@@ -238,6 +238,8 @@ class HandwritingComponentWidget(QWidget):
         enabled = bool(panel.ocr_enabled and manager.ready)
         if manager.busy:
             messages = dict(downloading="正在下载识别组件…", verifying="正在校验组件文件…",
+                            switching_source_github="当前线路不可用，正在尝试 GitHub…",
+                            switching_source_gitcode="当前线路不可用，正在尝试 GitCode…",
                             self_testing="正在本地自检…", cancelling="正在取消安装…", installed="自检通过，等待启用。")
             message = messages.get(manager.phase, "正在准备识别组件…")
         elif manager.error:

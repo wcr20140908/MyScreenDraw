@@ -70,7 +70,9 @@
     "features.c14.background": "fixtures/features.c14.background.msd",
     "features.c14.ocr": "fixtures/features.c14.ocr.msd",
     "features.c14.classisland": "fixtures/features.c14.classisland.msd",
-    "features.c14.profiles": "fixtures/features.c14.profiles.msd"
+    "features.c14.profiles": "fixtures/features.c14.profiles.msd",
+    "features.c14.palm_eraser": "fixtures/features.c14.palm_eraser.msd",
+    "features.c14.dual_whiteboard": "fixtures/features.c14.dual_whiteboard.msd"
   },
   "groups": [
     {

@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QFrame, QHBoxLayout, QLabel,
                              QToolButton, QVBoxLayout, QWidget)
 from page_list import PageListWidget
 from ui_icons import make_ui_icon
+from toolbar_materials import attach_material, prepare_material_window
 
 PPT_ACTIONS = (("mouse", "mouse", "ppt_mouse"), ("pen", "pen", "annotate"),
                ("eraser", "eraser", "eraser"), ("more", "more", "ppt_more"),
@@ -23,9 +24,12 @@ class PptSurface(QWidget):
         self.setWindowTitle(name)
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
                             | Qt.WindowType.WindowStaysOnTopHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        prepare_material_window(self)
         self._background = QColor("#353b48")
-        self.setWindowOpacity(0.86)
+        self.setWindowOpacity(1.)
+        self.material_layer = attach_material(self)
+        self.material_layer.draw_on_parent = True
+        self.material_layer.configure(context="ppt", alpha=.86)
         self.hide()
 
     def button(self, key, label, icon, *, width=36, height=36, icon_only=True):
@@ -67,6 +71,9 @@ class PptSurface(QWidget):
 
     def apply_theme(self, theme):
         self._background = QColor(theme.get("panel", "#353b48"))
+        layer = self.material_layer
+        layer.configure(kind=layer.kind, context=layer.context, alpha=layer.alpha,
+                        radius=8, theme=theme)
         self.setStyleSheet(f"""
             QToolButton {{ color: {theme['text']}; background: transparent; border: none;
                           border-radius: 5px; padding: 0px; }}
@@ -88,9 +95,8 @@ class PptSurface(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(self._background)
-        painter.drawRoundedRect(self.rect(), 8, 8)
+        layer = self.material_layer
+        layer.paint(painter, QRectF(self.rect()))
         painter.end()
 
 
@@ -129,7 +135,7 @@ class PptNavigation(PptSurface):
         self.progress_animation.setDuration(280)
         self.progress_animation.setEasingCurve(QEasingCurve.Type.InOutCubic)
         self.progress_animation.valueChanged.connect(self._set_progress_value)
-        self.setWindowOpacity(.60)
+        self.material_layer.configure(context="ppt", alpha=.60)
         self.setFixedSize(174, 44)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 0, 4, 0); layout.setSpacing(2)

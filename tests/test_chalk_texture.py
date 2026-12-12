@@ -190,5 +190,61 @@ class ChalkTextureTests(unittest.TestCase):
         self.assertTrue(all(c.green() == 0 and c.blue() == 0 for c in colors))
 
 
+class ContinuousChalkTests(unittest.TestCase):
+    def test_small_pores_preserve_visible_body_and_grain(self):
+        values = alphas(make_chalk_texture(QColor('red'), version=2))
+        self.assertGreater(min(values), 20)
+        self.assertGreater(max(values) - min(values), 120)
+        self.assertGreater(sum(v > 120 for v in values) / len(values), .85)
+        self.assertGreater(sum(v < 90 for v in values) / len(values), .03)
+
+    def test_density_adds_pigment_in_place_and_opacity_scales_it(self):
+        previous = [0] * (192 * 192)
+        for density in (10, 30, 58, 80, 100):
+            current = alphas(make_chalk_texture(QColor('red'), density, 100, version=2))
+            self.assertTrue(all(a < b for a, b in zip(previous, current)))
+            previous = current
+        full = alphas(make_chalk_texture(QColor('red'), 58, 100, version=2))
+        half = alphas(make_chalk_texture(QColor('red'), 58, 50, version=2))
+        self.assertTrue(all(abs(a * .5 - b) <= 1 for a, b in zip(full, half)))
+
+    def test_density_changes_deposit_pattern_instead_of_duplicating_opacity(self):
+        sparse = alphas(make_chalk_texture(QColor('red'), 10, 100, version=2))
+        dense = alphas(make_chalk_texture(QColor('red'), 100, 100, version=2))
+        ratios = [b / a for a,b in zip(sparse, dense)]
+        self.assertGreater(max(ratios) - min(ratios), .2)
+
+    def test_exact_rgb_color_alpha_and_no_shared_mutable_images(self):
+        color = QColor(19, 88, 213, 127)
+        image = make_chalk_texture(color, version=2)
+        opaque = alphas(make_chalk_texture(QColor(19, 88, 213), version=2))
+        self.assertTrue(all(abs(a * 127 / 255 - b) <= 1 for a,b in zip(opaque, alphas(image))))
+        self.assertTrue(all(image.pixelColor(x, y).getRgb()[:3] == color.getRgb()[:3]
+                            for y in range(192) for x in range(192)))
+        expected = raw(image)
+        image.fill(Qt.GlobalColor.transparent)
+        self.assertEqual(raw(make_chalk_texture(color, version=2)), expected)
+
+    def test_cache_is_bounded_and_deterministic_after_eviction(self):
+        import chalk_texture
+        expected = raw(make_chalk_texture(QColor('red'), version=2))
+        for density in range(10, 25):
+            make_chalk_texture(QColor('blue'), density, version=2)
+        self.assertLessEqual(chalk_texture._continuous_mask.cache_info().currsize, 8)
+        self.assertEqual(raw(make_chalk_texture(QColor('red'), version=2)), expected)
+
+    def test_no_global_random_changes_or_cross_process_variation(self):
+        before = random.getstate()
+        make_chalk_texture(QColor('red'), version=2)
+        self.assertEqual(before, random.getstate())
+        script = ("import hashlib; from PyQt6.QtGui import QColor; "
+                  "from chalk_texture import make_chalk_texture; "
+                  "i=make_chalk_texture(QColor('red'),version=2); "
+                  "print(hashlib.sha256(i.constBits().asstring(i.sizeInBytes())).hexdigest())")
+        outputs = [subprocess.check_output([sys.executable, '-c', script], cwd=ROOT,
+                   env=dict(os.environ, PYTHONHASHSEED=seed)) for seed in ('1','513')]
+        self.assertEqual(*outputs)
+
+
 if __name__ == "__main__":
     unittest.main()

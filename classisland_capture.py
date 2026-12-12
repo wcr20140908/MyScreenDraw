@@ -128,7 +128,7 @@ def running_installations():
     adapter = WindowsProcessAdapter(match_process_names=True)
     current = adapter.current_principal()
     paths = set()
-    for pid in adapter.candidate_pids({"classisland.exe"}):
+    for pid in adapter.candidate_pids({"classisland.exe", "classisland.desktop.exe"}):
         try:
             process = adapter.read_process(pid)
             if (process.user_sid, process.session_id) == (current.user_sid, current.session_id):

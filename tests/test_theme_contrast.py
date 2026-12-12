@@ -123,26 +123,28 @@ class ThemeContrastTests(unittest.TestCase):
 
     def test_label_w_follows_the_theme(self):
         """回归：粗细标签不能写死颜色。"""
-        from PyQt6.QtGui import QColor
+        from PyQt6.QtGui import QColor, QPalette
 
         for theme in ("dark", "light"):
             self._use_theme(theme)
-            declared = self._declared_color(self.panel.label_w)
-            self.assertIsNotNone(declared, "label_w 应当有明确的颜色")
-            self.assertNotEqual(declared.lower(), "white",
-                                f"{theme} 主题下 label_w 写死了白色")
-            self.assertEqual(QColor(declared).name().lower(),
-                             QColor(self.panel.theme["label"]).name().lower(),
-                             f"{theme} 主题下 label_w 没跟着主题的 label 色")
+            self.panel.show_only_sub(self.panel.draw_sub)
+            self.app.processEvents()
+            self.panel.label_w.grab()
+            self.assertEqual(self.panel.label_w.palette().color(QPalette.ColorRole.WindowText),
+                             QColor(self.panel.theme["text"]),
+                             f"{theme} 主题下粗细标签应与普通文字使用同一颜色")
 
     def test_label_w_is_readable_in_both_themes(self):
         """量渲染出来的实际对比度，而不是「代码里看着对」。"""
-        from PyQt6.QtGui import QColor
+        from PyQt6.QtGui import QPalette
 
         for theme in ("dark", "light"):
             self._use_theme(theme)
-            fg = QColor(self._declared_color(self.panel.label_w))
-            background = self._parent_fill(self.panel.label_w)
+            self.panel.show_only_sub(self.panel.draw_sub)
+            self.app.processEvents()
+            rendered = self.panel.draw_sub.grab().toImage()
+            fg = self.panel.label_w.palette().color(QPalette.ColorRole.WindowText)
+            background = rendered.pixelColor(rendered.width() // 2, 4)
             ratio = contrast_ratio((fg.red(), fg.green(), fg.blue()),
                                    (background.red(), background.green(), background.blue()))
             self.assertGreaterEqual(

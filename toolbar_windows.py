@@ -24,6 +24,11 @@ LOGO_GAP = 2                # LOGO 与工具栏之间的缝
 def _available_rect(widget, *, screen=None, point=None):
     """逻辑屏幕边界：白板覆盖任务栏，普通模式只使用桌面可用区。"""
     owner = getattr(widget, "_geometry_owner", widget)
+    bounds = getattr(owner, "workspace_geometry", None)
+    if callable(bounds):
+        area = bounds()
+        if area is not None and area.isValid():
+            return QRect(area)
     canvas = getattr(owner, "canvas", None) or owner
     whiteboard = bool(getattr(canvas, "whiteboard_mode", False))
     anchor = getattr(widget, "_geometry_anchor", widget)
@@ -66,7 +71,8 @@ class LogoWindow(QWidget):
             Qt.WindowType.WindowStaysOnTopHint |
             Qt.WindowType.Tool
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        from toolbar_materials import prepare_material_window
+        prepare_material_window(self)
         self.setWindowIcon(QIcon())
 
         self._drag_offset = None
@@ -81,7 +87,7 @@ class LogoWindow(QWidget):
         layout.setSpacing(0)
 
         # 用QPushButton显示LOGO，确保能响应点击
-        from main import tr
+        from i18n import tr
         self.logo_btn = QPushButton()
         self.logo_btn.setObjectName("LogoButton")
         self.logo_btn.setToolTip(tr("logo_hint"))
@@ -186,13 +192,16 @@ class LogoWindow(QWidget):
             logo_icon: 可选的LOGO图标（QIcon），如果提供则更新按钮图标
         """
         self._theme_args = (theme, radius, opacity, logo_icon)
+        from toolbar_materials import attach_material
+        layer = attach_material(self)
+        layer.configure(kind=layer.kind, context=layer.context, alpha=opacity/100, radius=radius, theme=theme)
         radius = max(0, min(int(radius), min(self.width(), self.height()) // 2))
         stylesheet = f"""
             QWidget {{
                 background-color: transparent;
             }}
             QPushButton#LogoButton {{
-                background-color: {theme['button']};
+                background-color: transparent;
                 border: 2px solid {theme['accent']};
                 border-radius: {radius}px;
                 padding: 0px;
@@ -207,7 +216,7 @@ class LogoWindow(QWidget):
         """
         if self.styleSheet() != stylesheet:
             self.setStyleSheet(stylesheet)
-        self.setWindowOpacity(opacity / 100.0)
+        self.setWindowOpacity(1.)
 
         # 更新按钮图标
         if logo_icon is not None and hasattr(self, 'logo_btn'):
@@ -229,7 +238,8 @@ class ToolbarWindow(QWidget):
             Qt.WindowType.WindowStaysOnTopHint |
             Qt.WindowType.Tool
         )
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        from toolbar_materials import prepare_material_window
+        prepare_material_window(self)
         self.setWindowIcon(QIcon())
 
         self._drag_offset = None
@@ -495,14 +505,17 @@ class ToolbarWindow(QWidget):
     def apply_theme(self, theme, radius, opacity):
         """应用主题样式"""
         self._theme_args = (theme, radius, opacity)
+        from toolbar_materials import attach_material
+        layer = attach_material(self)
+        layer.configure(kind=layer.kind, context=layer.context, alpha=opacity/100, radius=radius, theme=theme)
         self.setStyleSheet(f"""
             QFrame#MainFrame {{
-                background-color: {theme['frame']};
+                background-color: transparent;
                 border-radius: {radius}px;
                 border: 2px solid {theme['accent']};
             }}
             QPushButton, QToolButton {{
-                background-color: {theme['button']};
+                background-color: transparent;
                 color: {theme['text']};
                 border-radius: 6px;
                 border: none;
@@ -521,11 +534,11 @@ class ToolbarWindow(QWidget):
                 background-color: {theme['accent']};
             }}
             QToolButton#IconBtn {{
-                background-color: {theme['button']};
+                background-color: transparent;
             }}
             QToolButton#IconBtnActive {{
                 background-color: {theme['accent']};
                 color: {theme['active_text']};
             }}
         """)
-        self.setWindowOpacity(opacity / 100.0)
+        self.setWindowOpacity(1.)

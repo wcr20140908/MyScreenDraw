@@ -33,6 +33,34 @@ SUPPORTED = {
 
 # 顺序：zh, en, fr, es, de, ru, ko, ja
 _BASE = {
+    'settings_palm_eraser': ('手掌擦', 'Palm eraser', 'Gomme à la paume', 'Borrador con la palma', 'Handflächenradierer', 'Ластик ладонью', '손바닥 지우개', '手のひら消しゴム'),
+    'palm_enabled': ('启用手掌擦', 'Enable palm eraser', 'Activer la gomme à la paume', 'Activar borrado con la palma', 'Handflächenradierer aktivieren', 'Включить стирание ладонью', '손바닥 지우개 켜기', '手のひら消しゴムを有効にする'),
+    'palm_hint': ('用手掌擦除笔迹，抬手后继续书写。仅支持提供接触面积的触摸屏。', 'Erase with your palm, then lift to continue writing. Requires a touchscreen that reports contact area.', 'Effacez avec la paume, puis levez-la pour écrire. L’écran tactile doit fournir la surface de contact.', 'Borre con la palma y levántela para seguir escribiendo. La pantalla debe informar del área de contacto.', 'Mit der Handfläche radieren, dann zum Weiterschreiben anheben. Der Touchscreen muss die Kontaktfläche melden.', 'Сотрите ладонью и поднимите её, чтобы продолжить писать. Экран должен сообщать площадь касания.', '손바닥으로 지우고 손을 떼면 다시 쓸 수 있습니다. 접촉 면적을 제공하는 터치스크린이 필요합니다.', '手のひらで消し、手を離すと書き続けられます。接触面積を取得できるタッチ画面が必要です。'),
+    'palm_area': ('感应面积', 'Contact area', 'Surface de contact', 'Área de contacto', 'Kontaktfläche', 'Площадь касания', '접촉 면적', '接触面積'),
+    'palm_area_small': ('小', 'Small', 'Petite', 'Pequeña', 'Klein', 'Малая', '작게', '小'),
+    'palm_area_medium': ('中', 'Medium', 'Moyenne', 'Mediana', 'Mittel', 'Средняя', '중간', '中'),
+    'palm_area_large': ('大', 'Large', 'Grande', 'Grande', 'Groß', 'Большая', '크게', '大'),
+    'palm_area_hint': ('所需接触面积：选“小”更容易触发，选“大”可减少误触。', 'Required contact size: Small triggers more easily; Large reduces accidental erasing.', 'Surface requise : Petite facilite le déclenchement ; Grande limite les effacements involontaires.', 'Tamaño requerido: Pequeña se activa más fácilmente; Grande reduce borrados accidentales.', 'Erforderliche Fläche: Klein löst leichter aus; Groß verringert versehentliches Radieren.', 'Нужная площадь: малая облегчает включение, большая уменьшает случайное стирание.', '필요한 접촉 면적입니다. 작게는 쉽게 작동하고, 크게는 실수로 지우는 일을 줄입니다.', '必要な接触面積です。「小」は反応しやすく、「大」は誤消去を減らします。'),
+    'palm_sensitivity': ('感应灵敏度', 'Sensitivity', 'Sensibilité', 'Sensibilidad', 'Empfindlichkeit', 'Чувствительность', '감도', '感度'),
+    'palm_sensitivity_low': ('低', 'Low', 'Faible', 'Baja', 'Niedrig', 'Низкая', '낮게', '低'),
+    'palm_sensitivity_medium': ('中', 'Medium', 'Moyenne', 'Media', 'Mittel', 'Средняя', '중간', '中'),
+    'palm_sensitivity_high': ('高', 'High', 'Élevée', 'Alta', 'Hoch', 'Высокая', '높게', '高'),
+    'palm_sensitivity_hint': ('选“高”会更快开始擦除，选“低”需要多停留一会。', 'High starts erasing sooner; Low requires a longer hold.', 'Élevée démarre plus vite ; Faible demande un appui plus long.', 'Alta comienza antes; Baja requiere mantener la palma más tiempo.', 'Hoch beginnt schneller; Niedrig erfordert längeres Auflegen.', 'Высокая начинает быстрее, низкая требует подержать ладонь дольше.', '높게는 더 빨리 지우기 시작하고, 낮게는 조금 더 오래 대야 합니다.', '「高」は早く消し始め、「低」は少し長く手を置く必要があります。'),
+    'palm_preview': ('试擦区', 'Try erasing', 'Zone d’essai', 'Zona de prueba', 'Radieren ausprobieren', 'Пробное стирание', '지우기 체험', '消しゴムの試用'),
+    'palm_preview_hint': ('先开启，再用手掌稍稍移动试擦。鼠标只能模拟擦除效果，不代表手掌识别成功；这里不会修改你的文档。', 'Enable first, then move your palm slightly to try. Mouse dragging only simulates erasing, not palm detection. Your document is unaffected.', 'Activez, puis bougez légèrement la paume. La souris simule l’effacement, pas la détection de paume. Votre document reste intact.', 'Active primero y mueva un poco la palma. El ratón solo simula el borrado, no detecta la palma. Su documento no cambia.', 'Aktivieren und die Handfläche leicht bewegen. Die Maus simuliert nur das Radieren, keine Handflächenerkennung. Ihr Dokument bleibt unverändert.', 'Включите и слегка двигайте ладонью. Мышь только имитирует стирание, а не проверяет распознавание ладони. Документ не меняется.', '먼저 켠 뒤 손바닥을 살짝 움직여 보세요. 마우스는 지우기 효과만 보여 주며 손바닥 인식을 확인하지 않습니다. 문서는 바뀌지 않습니다.', '有効にして手のひらを少し動かしてください。マウスは消去効果の模擬で、手のひら認識の確認にはなりません。文書には影響しません。'),
+    'palm_restore': ('恢复示例笔迹', 'Restore sample ink', 'Rétablir les traits d’essai', 'Restaurar trazos de ejemplo', 'Beispielstriche wiederherstellen', 'Восстановить образец', '예제 필기 복원', 'サンプルの筆跡を戻す'),
+    'palm_sparse': ('疏', 'Sparse', 'Espacés', 'Dispersos', 'Locker', 'Редко', '성김', '疎'),
+    'palm_medium': ('中', 'Medium', 'Moyens', 'Medios', 'Mittel', 'Средне', '중간', '中'),
+    'palm_dense': ('密', 'Dense', 'Serrés', 'Densos', 'Dicht', 'Густо', '촘촘함', '密'),
+    'palm_disabled': ('手掌擦已关闭', 'Palm eraser is off', 'La gomme à la paume est désactivée', 'El borrado con la palma está desactivado', 'Handflächenradierer ist aus', 'Стирание ладонью выключено', '손바닥 지우개가 꺼져 있습니다', '手のひら消しゴムはオフです'),
+    'palm_ready': ('请在试擦区放下手掌并稍稍移动', 'Place your palm here and move slightly', 'Posez la paume ici et bougez légèrement', 'Apoye aquí la palma y muévala un poco', 'Handfläche hier auflegen und leicht bewegen', 'Положите ладонь сюда и слегка двигайте', '이곳에 손바닥을 대고 살짝 움직이세요', 'ここに手のひらを置き、少し動かしてください'),
+    'palm_wait': ('正在确认，请稍稍移动手掌', 'Confirming: move your palm slightly', 'Vérification : bougez légèrement la paume', 'Confirmando: mueva la palma un poco', 'Wird geprüft: Handfläche leicht bewegen', 'Проверка: слегка двигайте ладонью', '확인 중: 손바닥을 살짝 움직이세요', '確認中：手のひらを少し動かしてください'),
+    'palm_erasing': ('已识别手掌，正在擦除', 'Palm detected: erasing', 'Paume détectée : effacement', 'Palma detectada: borrando', 'Handfläche erkannt: Radieren', 'Ладонь распознана: стирание', '손바닥 감지: 지우는 중', '手のひらを認識：消去中'),
+    'palm_missing_area': ('未收到接触面积，此设备暂不能识别手掌', 'No contact area reported; palm detection is unavailable', 'Surface de contact indisponible ; détection de paume impossible', 'Sin datos del área de contacto; no se puede detectar la palma', 'Keine Kontaktfläche gemeldet; Handflächenerkennung nicht verfügbar', 'Нет данных о площади касания; распознавание ладони недоступно', '접촉 면적이 없어 손바닥을 인식할 수 없습니다', '接触面積を取得できないため、手のひらを認識できません'),
+    'palm_conflict': ('多指或笔输入时暂停手掌擦，请抬手重试', 'Palm erasing paused for multiple contacts or pen input; lift and retry', 'Pause avec plusieurs doigts ou un stylet ; levez la main et réessayez', 'Pausa por varios dedos o un lápiz; levante la mano y reintente', 'Bei mehreren Kontakten oder Stifteingabe pausiert; Hand anheben und erneut versuchen', 'Пауза из-за нескольких касаний или пера; поднимите руку и повторите', '여러 손가락이나 펜 입력 중에는 멈춥니다. 손을 떼고 다시 해보세요', '複数の指やペン入力中は停止します。手を離してやり直してください'),
+    'palm_small_contact': ('接触面积不足或本次触摸已结束，请抬手重试', 'Contact too small or sequence ended; lift and retry', 'Contact trop petit ou séquence terminée ; levez la main et réessayez', 'Contacto pequeño o secuencia finalizada; levante la mano y reintente', 'Kontakt zu klein oder Berührung beendet; Hand anheben und erneut versuchen', 'Касание слишком мало или закончено; поднимите руку и повторите', '접촉 면적이 작거나 터치가 끝났습니다. 손을 떼고 다시 해보세요', '接触面積が小さいか、この操作は終了しました。手を離してやり直してください'),
+    'palm_simulation': ('鼠标模拟擦除（未验证手掌识别）', 'Mouse simulation (palm detection not tested)', 'Simulation à la souris (détection de paume non testée)', 'Simulación con ratón (detección de palma sin probar)', 'Maussimulation (Handflächenerkennung nicht geprüft)', 'Имитация мышью (распознавание ладони не проверено)', '마우스 모의 지우기 (손바닥 인식은 확인하지 않음)', 'マウスで模擬消去（手のひら認識は未確認）'),
+    'palm_finished': ('本次试擦结束，可抬手后再次尝试', 'Trial finished; lift before trying again', 'Essai terminé ; levez la main avant de réessayer', 'Prueba terminada; levante la mano antes de reintentar', 'Versuch beendet; vor dem nächsten Versuch Hand anheben', 'Проба завершена; поднимите руку перед новой попыткой', '체험이 끝났습니다. 손을 뗀 뒤 다시 해보세요', '試用が終了しました。手を離してから再試行してください'),
     'settings_categories': ('设置分类', 'Settings categories', 'Catégories des réglages', 'Categorías de ajustes', 'Einstellungskategorien', 'Категории настроек', '설정 분류', '設定の分類'),
     'settings_sidebar_collapse': ('收起左侧菜单', 'Collapse sidebar', 'Replier le menu latéral', 'Contraer el menú lateral', 'Seitenleiste einklappen', 'Свернуть боковое меню', '왼쪽 메뉴 접기', 'サイドメニューを折りたたむ'),
     'settings_sidebar_expand': ('展开左侧菜单', 'Expand sidebar', 'Déplier le menu latéral', 'Expandir el menú lateral', 'Seitenleiste ausklappen', 'Развернуть боковое меню', '왼쪽 메뉴 펼치기', 'サイドメニューを展開'),
@@ -552,13 +580,13 @@ _BASE = {
                        "Rücktaste", "Забой", "백스페이스", "後退"),
     "text_keyboard": ("键盘", "Keyboard", "Clavier", "Teclado",
                       "Tastatur", "Клавиатура", "키보드", "キーボード"),
-    "text_keyboard_missing": ("系统触摸键盘不可用", "System touch keyboard unavailable",
-                              "Clavier tactile système indisponible",
-                              "Teclado táctil del sistema no disponible",
-                              "System-Touch-Tastatur nicht verfügbar",
-                              "Экранная клавиатура недоступна",
-                              "시스템 터치 키보드를 사용할 수 없습니다",
-                              "システムタッチキーボードは利用できません"),
+    "text_keyboard_missing": ("Windows 屏幕键盘没有出现，可以重试。", "The Windows on-screen keyboard did not appear. Try again.",
+                              "Le clavier visuel Windows ne s’est pas affiché. Réessayez.",
+                              "No apareció el teclado en pantalla de Windows. Inténtalo de nuevo.",
+                              "Die Windows-Bildschirmtastatur ist nicht erschienen. Versuchen Sie es erneut.",
+                              "Экранная клавиатура Windows не появилась. Повторите попытку.",
+                              "Windows 화상 키보드가 나타나지 않았습니다. 다시 시도하세요.",
+                              "Windows のスクリーンキーボードが表示されませんでした。もう一度お試しください。"),
     "text_keyboard_no_touch": ("本机无触摸屏，系统不弹出触摸键盘；已尝试屏幕键盘",
                                "No touch screen: Windows withholds the touch keyboard. Tried the On-Screen Keyboard instead.",
                                "Pas d'écran tactile : Windows retient le clavier tactile. Clavier visuel essayé à la place.",
@@ -933,6 +961,9 @@ _BASE.update(CAPTURE_COPY)
 
 from interface_layout_copy import INTERFACE_LAYOUT_COPY
 _BASE.update(INTERFACE_LAYOUT_COPY)
+
+from feature_650_copy import COPY as FEATURE_650_COPY
+_BASE.update(FEATURE_650_COPY)
 
 # 每个条目都必须给全 8 种语言：漏一个就在导入时炸掉，而不是在课堂上显示成英文 key。
 for _key, _values in _BASE.items():

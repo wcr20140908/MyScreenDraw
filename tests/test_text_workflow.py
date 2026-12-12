@@ -524,10 +524,10 @@ class KeyboardRequestTests(WorkflowCase):
         super().setUp()
         self.kb = self.main.touch_keyboard
         self._saved = {name: getattr(self.kb, name) for name in
-                       ("available", "show", "is_visible", "has_touch", "keyboard_rect",
+                       ("available", "request", "is_visible", "has_touch", "keyboard_rect",
                         "escalate", "enforce_single", "backend", "preferred_backend")}
         self.show_calls = []
-        self.kb.show = lambda prefer=None: (self.show_calls.append(prefer), True)[1]
+        self.kb.request = lambda prefer=None: (self.show_calls.append(prefer), prefer)[1]
         # 5.4.1 的欠账 toggle：用例要替换这两个，得留着原件放回去。
         self._saved_pump = self.kb.pump
         self._saved_cancel = self.kb.cancel_pending
@@ -560,7 +560,7 @@ class KeyboardRequestTests(WorkflowCase):
         self.make_box()
         self.panel._keyboard_confirm()
         self.pump()
-        self.assertEqual(self.hint(), self.main.tr("text_keyboard_no_touch"))
+        self.assertEqual(self.hint(), self.main.tr("text_keyboard_missing"))
 
     def test_a_touch_machine_with_the_service_off_gets_the_generic_message(self):
         self.kb.available = lambda: True
@@ -618,11 +618,10 @@ class KeyboardRequestTests(WorkflowCase):
         self.assertTrue(self.panel._keyboard_was_seen)
         self.kb.is_visible = lambda: False       # 用户关掉
         self.kb.backend = lambda: None
-        escalations = []
-        self.kb.escalate = lambda tried=(): (escalations.append(tried), None)[1]
-        self.panel._keyboard_escalate()
+        requested = len(self.show_calls)
+        self.panel._keyboard_watch_tick()
         self.pump()
-        self.assertEqual(escalations, [], "用户关掉键盘后又被硬拉回来")
+        self.assertEqual(len(self.show_calls), requested, "用户关掉键盘后又被硬拉回来")
 
     def test_a_dismissed_keyboard_is_not_reported_as_unavailable(self):
         """用户关掉键盘不等于键盘弹不出来，报「不可用」是彻底的误导。"""
@@ -650,17 +649,14 @@ class KeyboardRequestTests(WorkflowCase):
         self.pump()
         self.assertFalse(self.panel._keyboard_watch.isActive())
 
-    def test_only_one_keyboard_is_left_on_screen(self):
-        """两个键盘同时在屏上，教室里没法用。"""
+    def test_adopting_an_existing_keyboard_does_not_launch_a_second_one(self):
         self.kb.available = lambda: True
-        self.kb.is_visible = lambda: True
-        kept = []
-        self.kb.enforce_single = lambda keep: (kept.append(keep), [])[1]
-        self.kb.backend = lambda: "osk"
+        self.kb.backend = lambda: 'osk'
         self.make_box()
         self.panel._keyboard_watch_tick()
         self.pump()
-        self.assertIn("osk", kept, "没有强制只保留一个键盘")
+        self.assertEqual(self.panel._keyboard_keeper, 'osk')
+        self.assertEqual(self.show_calls, [])
 
     def test_the_watch_timer_pays_the_owed_toggle(self):
         """5.4.1：settle 等待从 UI 线程搬到了这个定时器上，没人调 pump 就等于键盘不出来。

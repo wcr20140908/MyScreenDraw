@@ -4,6 +4,16 @@ from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QStyledItemDelegate
 
 
+def apply_theme_stylesheet(window, stylesheet):
+    if window.styleSheet() == stylesheet:
+        return
+    # Some children are already styled while their floating host has never
+    # been shown. Qt skips repolishing an unpolished host on a QSS update, so
+    # those children keep the old rules. Polish the host before replacing QSS.
+    window.ensurePolished()
+    window.setStyleSheet(stylesheet)
+
+
 def theme_palette(theme):
     palette = QPalette()
     roles = {"Window": "panel", "WindowText": "text", "Base": "panel",

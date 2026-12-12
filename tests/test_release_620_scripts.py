@@ -12,10 +12,13 @@ import pytest
 
 import release_artifact as artifact
 from test_release_artifact import fake_pe
-from version import VERSION
+from version import VERSION as APP_VERSION
 
 ROOT = Path(__file__).resolve().parents[1]
 TUTORIAL = "_internal/assets/tutorials/"
+# These synthetic artifacts exercise the stable-only release gate even while
+# the working application is a prerelease. They are never built or uploaded.
+VERSION = APP_VERSION.split("-", 1)[0]
 
 
 @pytest.fixture
@@ -66,8 +69,22 @@ def archive(root, *, extras=None, omit=(), version=VERSION):
 @pytest.mark.parametrize("script", ["build.ps1", "create_release.ps1"])
 def test_release_scripts_guard_current_source_version(script):
     text = (ROOT / script).read_text("utf-8-sig")
-    assert re.search(r'\$version -ne [\"\']' + re.escape(VERSION) + r'[\"\']', text)
+    guarded = re.search(r'\$version -ne [\"\']([^\"\']+)[\"\']', text)
+    assert guarded is not None
+    if script == "create_release.ps1" and APP_VERSION != VERSION:
+        # Stable publishing stays deliberately locked while beta development
+        # proceeds; passing this test must not authorize publishing a beta.
+        assert re.fullmatch(r"\d+\.\d+\.\d+", guarded.group(1))
+        assert guarded.group(1) != APP_VERSION
+    else:
+        assert guarded.group(1) == APP_VERSION
     assert "6.1.0" not in text
+
+
+def test_stable_artifact_gate_rejects_development_version():
+    development = APP_VERSION if APP_VERSION != VERSION else VERSION + "-beta.1"
+    with pytest.raises(ValueError, match="invalid stable version"):
+        artifact.artifact_name(development)
 
 
 @pytest.mark.parametrize("relative", ["teaching/nested/worker.py", "assets/tutorials/courses/c01.json",

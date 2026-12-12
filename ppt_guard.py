@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from itertools import islice
 
 from software_guard import (GuardEngine, GuardEvent, GuardPolicy, ProcessNamePolicy, NativeProcessError,
-                            TARGET_BY_ID)
+                            target_for_id)
 
 
 @dataclass(frozen=True)
@@ -26,7 +26,7 @@ class PptGuardRequest:
             raise ValueError("presentation_instance_required")
         if type(self.generation) is not int or self.generation < 0:
             raise ValueError("guard_generation_required")
-        if not self.enabled_ids or not self.enabled_ids.issubset(TARGET_BY_ID):
+        if not self.enabled_ids or any(target_for_id(target) is None for target in self.enabled_ids):
             raise ValueError("enabled_guard_targets_required")
         if any(type(pid) is not int or pid <= 4 for pid in self.protected_pids):
             raise ValueError("invalid_protected_pid")
@@ -58,9 +58,7 @@ class PptGuardRunner:
         with engine._lock:
             if not engine.accepts(engine.generation):
                 return None
-            enabled = set(engine.settings.enabled)
-            if engine.settings.continuous_seewo5:
-                enabled.add("seewo_whiteboard5")
+            enabled = engine.settings.enabled_target_ids
             return PptGuardRequest(instance_key, engine.generation, frozenset(enabled),
                                    frozenset(protected_pids))
 
@@ -82,15 +80,13 @@ class PptGuardRunner:
     def _run(self, request):
         engine = self.engine
         with engine._lock:
-            enabled = set(engine.settings.enabled)
-            if engine.settings.continuous_seewo5:
-                enabled.add("seewo_whiteboard5")
+            enabled = engine.settings.enabled_target_ids
             active = enabled.intersection(request.enabled_ids)
             identities = engine.trusted_identities
         principal = engine.adapter.current_principal()
         policy = (ProcessNamePolicy(principal, active) if engine.match_process_names
                   else GuardPolicy(principal, identities))
-        executables = {exe for target in active for exe in TARGET_BY_ID[target].executables}
+        executables = {exe for target in active for exe in target_for_id(target).executables}
         # Keeping all pins in the policy preserves ambiguous-identity refusal;
         # filtering pins by settings could incorrectly disambiguate a product.
         if not executables or not any(policy.supports(target) for target in active):

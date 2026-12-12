@@ -111,7 +111,7 @@ def test_native_discovery_only_queries_same_user_and_session(monkeypatch):
         def current_principal(self):
             return NS(user_sid='same', session_id=1)
         def candidate_pids(self, names):
-            assert names == {'classisland.exe'}
+            assert names == {'classisland.exe', 'classisland.desktop.exe'}
             return [100, 101, 102]
         def read_process(self, pid):
             return NS(user_sid='same' if pid != 101 else 'other',

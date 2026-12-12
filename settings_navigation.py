@@ -12,7 +12,7 @@ from themed_controls import theme_palette
 
 _PAGE_ICONS = {
     "general": "settings", "appearance": "appearance", "toolbar": "layout",
-    "canvas": "whiteboard", "drawing": "shape", "pens": "pen",
+    "canvas": "whiteboard", "drawing": "shape", "pens": "pen", "palm_eraser": "eraser",
     "handwriting": "text", "calculator": "formula", "classisland": "clock",
     "document": "folder", "storage": "save", "protection": "shield",
     "startup": "start", "updates": "download", "about": "info",

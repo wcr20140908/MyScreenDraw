@@ -70,7 +70,7 @@ class PreflightScheduler:
         if lesson_key is None or key == self._active_key:
             self._active_key, self._shown_mono = None, None
 
-    def tick(self, state: ScheduleState, *, enabled=True) -> PreflightDecision:
+    def tick(self, state: ScheduleState, *, enabled=True, can_present=True) -> PreflightDecision:
         try:
             now, mono = self.clock(), self.monotonic_clock()
             if not isinstance(now, datetime) or type(mono) not in (int, float) or not math.isfinite(mono):
@@ -95,7 +95,8 @@ class PreflightScheduler:
             prepare = not replay and key not in self._prepared and key not in self._seen
             if prepare:
                 self._prepared.append(key)
-            show = not replay and state.phase != Phase.CLASS and left <= 30 and key not in self._seen
+            show = (can_present and not replay and state.phase != Phase.CLASS
+                    and left <= 30 and key not in self._seen)
             if show:
                 self._seen.append(key)
                 self._active_key, self._shown_mono = key, mono
@@ -132,6 +133,8 @@ class PreflightResultDialog(QDialog):
         self.setModal(False)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         self.setWindowFlag(Qt.WindowType.WindowDoesNotAcceptFocus, True)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self.setWindowFlag(Qt.WindowType.Tool, True)
         layout = QVBoxLayout(self)
         self.countdown_label = _plain_label()
         layout.addWidget(self.countdown_label)
@@ -364,6 +367,9 @@ class ClassIslandSettingsWidget(QWidget):
         self.rotation_layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.rotation_widget)
         self.preflight_checkbox = QCheckBox("课前自检（课前35秒准备，30秒显示）")
+        self.preflight_status = _plain_label()
+        self.preflight_status.setObjectName('PreflightStatus')
+        layout.addWidget(self.preflight_status)
         self.annotation_checkbox = QCheckBox("课间不输入密码不得批注")
         self.settings_checkbox = QCheckBox("课间不输入密码不得打开设置")
         for box in (self.preflight_checkbox, self.annotation_checkbox, self.settings_checkbox):

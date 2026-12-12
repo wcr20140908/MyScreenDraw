@@ -51,6 +51,30 @@ def _snapshot(panel, name):
         return panel.timer_alarm_volume
 
 
+def _opacity_applied(panel, expected):
+    """Observe the rendered background separately from opaque controls."""
+    ppt = getattr(panel, 'ppt', None)
+    active_ppt = ppt is not None and ppt.active
+    if active_ppt:
+        expected = min(expected, .86)
+    navigation = ppt.ui.navigation if active_ppt else ()
+    main_surfaces = (panel, panel.toolbar_window, panel.logo_window)
+    for window in panel.opacity_targets():
+        background = min(expected, .60) if window in navigation else expected
+        layer = getattr(window, 'material_layer', None)
+        if window in main_surfaces or layer is not None:
+            if layer is None or abs(layer.alpha - background) >= .01:
+                return False
+            window_opacity = 1.
+        elif window is getattr(panel, 'settings_panel', None):
+            window_opacity = 1.
+        else:
+            window_opacity = background
+        if abs(window.windowOpacity() - window_opacity) >= .01:
+            return False
+    return True
+
+
 def _details(panel, name, before):
     after = _snapshot(panel, name)
     if after == before:
@@ -68,8 +92,7 @@ def _details(panel, name, before):
     if name == 'settings.opacity_changed' and after[0] != before[0]:
         expected = after[0] / 100.0
         return {'percent': after[0], 'changed': True,
-                'applied': all(abs(window.windowOpacity() - expected) < 0.01
-                               for window in panel.opacity_targets()),
+                'applied': _opacity_applied(panel, expected),
                 'ink_unchanged': after[1] == before[1],
                 'saved': _private_saved(panel, 'ui_opacity', after[0])}
     if name == 'settings.monitor_changed':

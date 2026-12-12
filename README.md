@@ -4,7 +4,11 @@
 
 MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课堂工具。它可以覆盖在课件、浏览器或桌面应用之上书写，也可以切换到多页白板完成板书、导入素材和导出课程结果。
 
-当前版本 **v6.4.0** 已发布到 GitHub 和 GitCode。新增功能与操作见 [6.4.0 发布说明](release-notes-v6.4.0.md)。两平台提供相同 ZIP、SHA-256 和 Ed25519 更新描述文件，公开下载已核对一致。
+当前版本 **v6.5.0-beta.1** 是本地试用版，尚未公开发布。想请大家在常用的教学屏上试一试：**工具栏看不看得清、笔触顺不顺、手掌擦准不准**。解压方法、试用步骤和反馈重点见 [Beta 1 试用指南](docs/beta1-tryout.md)。
+
+手掌擦和双人白板各有一节练习，在 **工具 → 软件使用教学 → 功能实操**。练习不改原板书。实际使用双人白板时，从白板右下角点「双人」。其余新功能（立体几何、ClassIsland 联动等）见 [6.5.0 开发记录](docs/development-6.5.0.md)。
+
+最新正式版 **v6.4.0** 已发布到 GitHub 和 GitCode，以下下载仍为正式版。新增功能与操作见 [6.4.0 发布说明](release-notes-v6.4.0.md)。两平台提供相同 ZIP、SHA-256 和 Ed25519 更新描述文件，公开下载已核对一致。
 
 ## 6.4.0 新功能
 
@@ -83,6 +87,7 @@ MyScreenDraw 的设计、开发与调研参考了以下项目及其公开资料�
 | 项目 | 参考或使用的内容 |
 | --- | --- |
 | [ClassIsland](https://github.com/ClassIsland/ClassIsland) 及其文档 | 设置导航、互动教学、课表档案、课堂联动与自动化设计 |
+| [ClassIsland-LiquidGlass](https://github.com/LYN-luyuan-code/ClassIsland-LiquidGlass) | 液态玻璃圆角透镜与连续折射剖面的来源，按 GPL-3.0 改编；背景与控件分层、光照设计参考 |
 | [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry) | 屏幕批注、PPT 配合及同类软件冲突处理的参考 |
 | [InkCanvasForClass CE](https://github.com/InkCanvasForClass/community) | PPT 导航、预览、逐页批注与进程控制的参考，以及部分软件标识图标的来源记录 |
 | [智绘教 Inkeys](https://github.com/Alan-CRL/Inkeys) | PPT 连接、翻页、批注保存及课堂工具交互的参考 |
@@ -96,6 +101,7 @@ MyScreenDraw 的设计、开发与调研参考了以下项目及其公开资料�
 - **数学与科学教学**：[GeoGebra](https://geogebra.github.io/docs/manual/en/3D_Graphics_View/)、[Desmos](https://www.desmos.com/api/v1.11/docs/index.html)和[PhET](https://phet.colorado.edu/en/help-center/offline)。
 - **手写识别方案**：[TrOCR / UniLM](https://github.com/microsoft/unilm)、[Tesseract](https://tesseract-ocr.github.io/tessdoc/)、[HunyuanOCR](https://github.com/Tencent-Hunyuan/HunyuanOCR)、[MyScript](https://developer.myscript.com/)、[Google ML Kit Digital Ink](https://developers.google.com/ml-kit/vision/digital-ink-recognition)、[百度手写文字识别](https://ai.baidu.com/ai-doc/OCR/hk3h7y2qq)、[Azure Document Intelligence](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/read)和[腾讯云手写体识别](https://cloud.tencent.com/document/api/866/36212)。
 - **界面与渲染资料**：Microsoft 的 [Mica](https://learn.microsoft.com/en-us/windows/apps/design/style/mica) / [Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic)、[Apple Materials](https://developer.apple.com/design/human-interface-guidelines/materials)和 [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-intro-example.html)
+- **液态玻璃方案调研**：[Apple Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/)、[Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass)、[LiquidGlassAvaloniaUI](https://github.com/KaranocaVe/LiquidGlassAvaloniaUI)和 [shuding/liquid-glass](https://github.com/shuding/liquid-glass)。
 
 参考、使用依赖与资源引用的具体范围以仓库记录为准组件声明见 [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt)，软件标识图标的出处见 [NOTICE](assets/software_guard/NOTICE.md)，相关名称和标识归各自权利人所有。
 

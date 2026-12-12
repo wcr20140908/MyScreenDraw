@@ -3,6 +3,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
+from PyQt6.QtGui import QColor
 
 from test_color_schemes import rig
 
@@ -68,7 +69,7 @@ def test_custom_scheme_applies_both_theme_modes(rig):
         for alias, role in ALIASES.items():
             assert panel.theme[alias] == colors[mode][role]
         assert colors[mode]["surface"] in panel.styleSheet()
-        assert colors[mode]["surface"] in panel.toolbar_window.styleSheet()
+        assert panel.toolbar_window.material_layer.color == QColor(colors[mode]["surface"])
         stored = json.loads(Path(main.CONFIG_FILE).read_text(encoding="utf-8"))
         assert (stored["theme"], stored["color_scheme"]) == (mode, scheme_id)
 

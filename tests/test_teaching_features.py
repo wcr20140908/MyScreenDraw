@@ -5,14 +5,52 @@ import shutil
 import sys
 import traceback
 import pytest
-from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QEvent
+from PyQt6.QtCore import Qt, QTimer, QPoint, QPointF, QEvent, QRect
 from PyQt6.QtGui import QMouseEvent
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QPushButton, QFileDialog, QMessageBox
 from teaching.bootstrap import PracticeRequest
 from test_teaching_application import application_host, practice_request as base_request
 from test_teaching_application_isolation import drain
 
 ROOT = Path(__file__).resolve().parents[1]
+BOARD_CHAPTERS = ('c14.palm_eraser', 'c14.dual_whiteboard')
+
+
+def send_mouse(widget, kind, point):
+    button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
+    buttons = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else Qt.MouseButton.LeftButton
+    event = QMouseEvent(kind, QPointF(point), QPointF(widget.mapToGlobal(point)), button, buttons,
+                        Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(widget, event)
+
+
+def draw_in_widget(widget, start=None, end=None):
+    start = start or QPoint(widget.width() // 3, widget.height() // 2)
+    end = end or QPoint(2 * widget.width() // 3, widget.height() // 2)
+    send_mouse(widget, QEvent.Type.MouseButtonPress, start)
+    send_mouse(widget, QEvent.Type.MouseMove, end)
+    send_mouse(widget, QEvent.Type.MouseButtonRelease, end)
+
+
+def drive_board_step(host, target):
+    step = host.presenter.engine.current_step
+    assert target is not None and target.isVisible() and target.isEnabled(), step.id
+    controller = host.presenter.controller
+    assert controller.isVisible()
+    rect = QRect(target.mapToGlobal(QPoint()), target.size())
+    if step.target.startswith('palm.'):
+        viewport = host.panel.settings_scroll.viewport()
+        assert QRect(viewport.mapToGlobal(QPoint()), viewport.size()).contains(rect), step.id
+    if step.target in ('dual.left.canvas', 'dual.right.canvas'):
+        # The centre of the corresponding writing half stays available.
+        assert not controller.frameGeometry().contains(rect.center()), step.id
+    else:
+        assert not controller.frameGeometry().intersects(rect), (step.id, controller.frameGeometry(), rect)
+    if step.target in ('palm.preview', 'dual.left.canvas', 'dual.right.canvas'):
+        draw_in_widget(target)
+    else:
+        QTest.mouseClick(target, Qt.MouseButton.LeftButton)
 
 
 @pytest.fixture
@@ -42,8 +80,10 @@ def test_catalog_languages_and_real_waits():
     from teaching.feature_copy import FEATURE_COPY
     catalog, _ = application_catalog(main, ROOT)
     course = catalog.course_by_id('c14')
-    assert len(course.chapters) == 6
-    assert sum(len(ch.steps) for ch in course.chapters) == 43
+    assert len(course.chapters) == 8
+    assert course.compat_revision == 1
+    assert sum(len(ch.steps) for ch in course.chapters) == 59
+    assert tuple(ch.id for ch in course.chapters[-2:]) == BOARD_CHAPTERS
     assert all(any(step.wait for step in ch.steps) for ch in course.chapters)
     for key, row in FEATURE_COPY.items():
         assert len(row) == 8 and all(text.strip() for text in row)
@@ -85,6 +125,9 @@ def drive_step(host, monkeypatch):
         host.presenter.controller.next_button.click()
         return
     target = host.registry.resolve(step.target)
+    if chapter in BOARD_CHAPTERS:
+        drive_board_step(host, target)
+        return
     if name in ('choose', 'save', 'apply', 'undo', 'export', 'import') and step.target in ('feature.background','feature.profiles'):
         QTimer.singleShot(0, lambda: drive_dialog(panel, name, host.request.paths))
         target.click()
@@ -130,7 +173,8 @@ def drive_step(host, monkeypatch):
         target.click()
 
 
-@pytest.mark.parametrize('chapter', ['ppt_ink','ppt_pages','background','ocr','classisland','profiles'])
+@pytest.mark.parametrize('chapter', ['ppt_ink', 'ppt_pages', 'background', 'ocr', 'classisland', 'profiles',
+                                     'palm_eraser', 'dual_whiteboard'])
 def test_complete_feature_chapter(application_host, monkeypatch, chapter):
     host, progress = application_host
     host.request = PracticeRequest(host.request.paths, host.request.channel, 'c14', 'c14.' + chapter)

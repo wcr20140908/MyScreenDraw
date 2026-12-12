@@ -122,7 +122,7 @@ def test_settings_choice_applies_and_reopens_from_disk(rig, scheme, mode):
     assert combo.view().palette().color(QPalette.ColorRole.Highlight) == QColor(panel.theme["accent"])
     assert combo.view().palette().color(QPalette.ColorRole.HighlightedText) == QColor(panel.theme["active_text"])
     assert panel.theme["frame"] in panel.styleSheet()
-    assert panel.theme["frame"] in panel.toolbar_window.styleSheet()
+    assert panel.toolbar_window.material_layer.color == QColor(panel.theme["frame"])
     stored = json.loads(Path(main.CONFIG_FILE).read_text(encoding="utf-8"))
     assert (stored["theme"], stored["color_scheme"]) == (mode, scheme)
     reopened = create()

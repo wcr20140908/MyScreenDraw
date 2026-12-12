@@ -4,7 +4,11 @@
 
 MyScreenDraw is an open-source annotation, whiteboard, and classroom toolkit for Windows classroom touch displays. It can draw over slides, browsers, and desktop applications, or switch to a multi-page whiteboard for board work, imported material, and lesson exports.
 
-Current version **v6.4.0** is available on GitHub and GitCode. See the [6.4.0 release notes (Chinese)](release-notes-v6.4.0.md). Both platforms provide identical ZIP, SHA-256, and Ed25519 update descriptor files, verified through public downloads.
+Current version **v6.5.0-beta.1** is a local preview, not a public release. The beta asks three questions on your usual classroom display: **Can you read the toolbar over different backgrounds? Do strokes look right as you write and lift? Does palm erasing remove only what you intend?** See the [Beta 1 trial guide (Chinese)](docs/beta1-tryout.md) for setup, test steps, and what to report.
+
+Try the new palm eraser and dual whiteboard lessons under **Tools → Software tutorials → Feature practice**. The lessons leave your original board alone. In regular use, choose **Two students** at the bottom right of the whiteboard. See the [6.5.0 development record (Chinese)](docs/development-6.5.0.md) for other changes, including solid geometry and ClassIsland integration.
+
+The latest stable release, **v6.4.0**, is available on GitHub and GitCode. Download links below still point to this stable release. See the [6.4.0 release notes (Chinese)](release-notes-v6.4.0.md). Both platforms provide identical ZIP, SHA-256, and Ed25519 update descriptor files, verified through public downloads.
 
 ## What's new in 6.4.0
 
@@ -83,6 +87,7 @@ The following projects and their public documentation have informed MyScreenDraw
 | Project | Reference or contribution |
 | --- | --- |
 | [ClassIsland](https://github.com/ClassIsland/ClassIsland) and its documentation | Settings navigation, interactive tutorials, timetable profiles, classroom integration, and automation design |
+| [ClassIsland-LiquidGlass](https://github.com/LYN-luyuan-code/ClassIsland-LiquidGlass) | Rounded lens and continuous refraction profile adapted under GPL-3.0; references for separate backdrop/content rendering and lighting |
 | [Ink Canvas Artistry](https://github.com/InkCanvas/Ink-Canvas-Artistry) | References for screen annotation, PowerPoint integration, and conflicts between annotation applications |
 | [InkCanvasForClass CE](https://github.com/InkCanvasForClass/community) | References for slide navigation, previews, per-slide ink, and process controls, plus recorded sources for some software identification icons |
 | [Inkeys](https://github.com/Alan-CRL/Inkeys) | References for PowerPoint connections, navigation, annotation storage, and classroom interactions |
@@ -96,6 +101,7 @@ We also thank the projects and products consulted when comparing approaches and 
 - **Mathematics and science:** [GeoGebra](https://geogebra.github.io/docs/manual/en/3D_Graphics_View/), [Desmos](https://www.desmos.com/api/v1.11/docs/index.html), and [PhET](https://phet.colorado.edu/en/help-center/offline).
 - **Handwriting recognition approaches:** [TrOCR / UniLM](https://github.com/microsoft/unilm), [Tesseract](https://tesseract-ocr.github.io/tessdoc/), [HunyuanOCR](https://github.com/Tencent-Hunyuan/HunyuanOCR), [MyScript](https://developer.myscript.com/), [Google ML Kit Digital Ink](https://developers.google.com/ml-kit/vision/digital-ink-recognition), [Baidu Handwriting OCR](https://ai.baidu.com/ai-doc/OCR/hk3h7y2qq), [Azure Document Intelligence](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/read), and [Tencent Cloud Handwriting OCR](https://cloud.tencent.com/document/api/866/36212).
 - **Interface and rendering resources:** Microsoft's [Mica](https://learn.microsoft.com/en-us/windows/apps/design/style/mica) and [Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic), [Apple Materials](https://developer.apple.com/design/human-interface-guidelines/materials), and [Qt Quick 3D](https://doc.qt.io/qt-6/qtquick3d-intro-example.html).
+- **Liquid glass research:** [Apple Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/), [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass), [LiquidGlassAvaloniaUI](https://github.com/KaranocaVe/LiquidGlassAvaloniaUI), and [shuding/liquid-glass](https://github.com/shuding/liquid-glass).
 
 Repository records describe the scope of each reference, dependency, and resource attribution. See [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) for component notices and the icon [NOTICE](assets/software_guard/NOTICE.md) for recorded sources. Product names and marks belong to their respective owners.
 

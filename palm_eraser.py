@@ -28,7 +28,25 @@ import math
 from numbers import Real
 
 
-__all__ = ["PalmEraserConfig", "TouchContact", "PalmDecision", "PalmEraser"]
+__all__ = ["PalmEraserConfig", "TouchContact", "PalmDecision", "PalmEraser",
+           "normalize_preferences", "config_from_preferences"]
+
+
+def normalize_preferences(value):
+    """Persist independent, conservative preferences; malformed fields fail closed."""
+    value = value if isinstance(value, dict) else {}
+    return {
+        "enabled": value.get("enabled") is True,
+        "area": value.get("area") if value.get("area") in ("small", "medium", "large") else "medium",
+        "sensitivity": value.get("sensitivity") if value.get("sensitivity") in ("low", "medium", "high") else "medium",
+    }
+
+
+def config_from_preferences(value):
+    preferences = normalize_preferences(value)
+    short, long = {"small": (40, 55), "medium": (60, 80), "large": (80, 110)}[preferences["area"]]
+    return PalmEraserConfig(enabled=preferences["enabled"], min_short_axis=short,
+        min_long_axis=long, confirm_seconds={"low": .16, "medium": .08, "high": .04}[preferences["sensitivity"]])
 
 
 def _number(value):

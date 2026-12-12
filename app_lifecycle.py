@@ -182,6 +182,7 @@ class AppLifecycleManager:
 
         self._restore_windows = []
         self._background_allowed_windows = weakref.WeakSet()
+        self._background_notifications = weakref.WeakSet()
         self._tool_windows = weakref.WeakSet()
         self._teaching_token = None
         self._teaching_restoring = False
@@ -591,6 +592,7 @@ class AppLifecycleManager:
             "page_rail", "menu_panel", "_menu_close_overlay", "select_panel", "settings_panel",
             "text_panel", "calc_panel", "roster_panel", "mini_timer",
             "toolbar_window", "logo_window", "health_banner", "canvas", "panel",
+            "geometry_window", "dual_board_window",
         ):
             try:
                 window = self.panel if name == "panel" else getattr(self.panel, name, None)
@@ -603,6 +605,9 @@ class AppLifecycleManager:
         shutdown_autosave = getattr(self.panel, "shutdown_autosave", None)
         if shutdown_autosave is not None:
             shutdown_autosave()
+        automation = getattr(self.panel, "automation", None)
+        if automation is not None:
+            automation.shutdown()
 
         # 清理托盘图标
         if self.tray_icon:
@@ -658,10 +663,18 @@ class AppLifecycleManager:
                 manager._raise_teaching_window(current)
         QTimer.singleShot(0, raise_later)
 
+    def register_background_notification(self, window):
+        """Allow an application reminder without restoring the drawing interface."""
+        if window.parentWidget() is not None:
+            raise ValueError("Background reminders must not have a hidden native owner")
+        self.register_teaching_window(window)
+        self._background_notifications.add(window)
+
     def _raise_teaching_window(self, window):
         if (sip.isdeleted(self.panel) or window is None or sip.isdeleted(window)
                 or window not in self.teaching_windows() or not window.isVisible()
-                or self.state in (LifecycleState.HIDDEN, LifecycleState.QUITTING)):
+                or self.state == LifecycleState.QUITTING
+                or (self.state == LifecycleState.HIDDEN and not self._allowed_in_background(window))):
             return False
         context = getattr(self.panel, "runtime_context", None)
         if context is not None and not context.ui_active:
@@ -670,6 +683,10 @@ class AppLifecycleManager:
                 and window not in self._practice_teaching_windows
                 and window not in self._teaching_recovery_windows):
             return False
+        if window in self._background_notifications:
+            # Keep notifications independent of the canvas's native owner/stack.
+            window.raise_()
+            return True
         raise_window = getattr(self.panel, "raise_floating", None)
         if not callable(raise_window):
             return False
@@ -684,6 +701,7 @@ class AppLifecycleManager:
         self._tool_windows.discard(window)
         self.dialog_presentation.forget(window)
         self._background_allowed_windows.discard(window)
+        self._background_notifications.discard(window)
         self._teaching_recovery_windows.discard(window)
         self._practice_teaching_windows.discard(window)
         self._teaching_windows = [ref for ref in self._teaching_windows if ref() is not None and ref() is not window]
@@ -755,11 +773,11 @@ class AppLifecycleManager:
                 self._background_allowed_windows.discard(window)
 
     def _allowed_in_background(self, window):
-        # Only explicit tray actions may open UI while hidden. In particular,
-        # quit/save confirmation dialogs must not become invisible modal loops.
+        # Explicit tray actions and registered classroom reminders may show.
+        # Quit/save confirmation dialogs must not become invisible modal loops.
         current = window
         while current is not None:
-            if current in self._background_allowed_windows:
+            if current in self._background_allowed_windows or current in self._background_notifications:
                 return True
             if self._quit_dialog_showing and isinstance(current, QDialog):
                 return True
@@ -964,8 +982,8 @@ class AppLifecycleManager:
             self._teaching_timer_phases.append(_TeachingTimerPhase(
                 timer, dispatcher, timer_id, snapshot.interval, snapshot.timer_type))
 
-    def retire_practice_chapter_objects(self, objects):
-        """Forget explicitly retired chapter objects in this private suspension."""
+    def retire_practice_chapter_objects(self, objects, *, uncovered_windows=()):
+        """Forget retired objects and restore controls they had covered."""
         context = getattr(self.panel, 'runtime_context', None)
         if context is None or not context.ui_active or not context.paths.practice:
             raise ValueError('Only active private practice can retire chapter objects')
@@ -976,7 +994,9 @@ class AppLifecycleManager:
         for obj in objects:
             if not sip.isdeleted(obj):
                 retired.update(obj.findChildren(QObject))
-        token.windows = tuple(s for s in token.windows if s.window not in retired)
+        uncovered = set(uncovered_windows) - retired
+        token.windows = tuple(replace(s, visible=True) if s.window in uncovered else s
+                              for s in token.windows if s.window not in retired)
         token.timers = tuple(s for s in token.timers if s.timer not in retired)
         if token.focus_ref is not None and token.focus_ref() in retired:
             token.focus_ref = None
@@ -1086,6 +1106,7 @@ class AppLifecycleManager:
             "select_panel", "text_panel", "thumbnail_panel", "_name_projection")]
         self._restore_windows = [weakref.ref(window) for window in self._owned_windows()
                                  if window.isVisible() and window not in managed
+                                 and window not in self._background_notifications
                                  and window.windowType() not in (Qt.WindowType.Popup, Qt.WindowType.ToolTip)]
 
     def hide_to_background(self):
@@ -1130,7 +1151,8 @@ class AppLifecycleManager:
         # Cover every owned top-level window, including dialogs and tools added
         # later. The event filter prevents timer callbacks from showing them again.
         for window in self._owned_windows():
-            window.hide()
+            if window not in self._background_notifications:
+                window.hide()
         QToolTip.hideText()
 
         # 隐藏软键盘

@@ -73,6 +73,12 @@ def artifact_name(version):
     return f'MyScreenDraw-v{version}-windows-x64.zip'
 
 
+def preview_artifact_name(version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+-beta\.[1-9]\d*', version):
+        raise ValueError('invalid beta version')
+    return f'MyScreenDraw-v{version}-windows-x64.zip'
+
+
 def safe_path(path, boundary):
     """Strict descendant, including missing outputs; reject reparse ancestors."""
     path, boundary = Path(os.path.abspath(path)), Path(os.path.abspath(boundary))
@@ -167,11 +173,17 @@ def teaching_inventory(root, *, required=False):
     inventory = {'_internal/' + (Path(destination) / Path(source).name).as_posix(): sha256(source)
                  for source, destination in entries}
     inventory.update(_software_guard_inventory(root))
+    if (root / 'classisland_plugin_install.py').is_file():
+        from classisland_plugin_install import ASSET_DIR, PACKAGE_NAME, load_bundle
+        load_bundle(root)
+        for name in (PACKAGE_NAME, 'bundle.json'):
+            path = safe_path(root / ASSET_DIR / name, root)
+            inventory['_internal/' + ASSET_DIR + '/' + name] = sha256(path)
     return inventory
 
 
 def _release_teaching(root, version):
-    required = tuple(int(part) for part in version.split('.')) >= (6, 2, 0)
+    required = tuple(int(part) for part in version.split('-', 1)[0].split('.')) >= (6, 2, 0)
     if root is None:
         if required:
             raise ValueError('source root is required to verify teaching release resources')
@@ -211,6 +223,9 @@ def source_snapshot(root):
     for pattern in ('*.py', '*.ps1', '*.spec'):
         paths.update(root.glob(pattern))
     paths.update(_package_sources(root))
+    if (root / 'classisland_plugin_install.py').is_file():
+        from classisland_plugin_install import source_files
+        paths.update(source_files(root / 'plugins/ClassIsland.MyScreenDraw'))
     icons = root / "assets/software_guard"
     if icons.exists():
         paths.update(safe_path(path, root) for path in icons.iterdir() if path.is_file())
@@ -300,11 +315,13 @@ def _check_private_member(name, teaching, *, is_directory=False):
         raise ValueError('unlisted teaching resource in archive or package')
     if not is_directory and '/'.join(lowered[:3]) == '_internal/assets/software_guard' and name not in teaching:
         raise ValueError('unlisted software icon resource in archive or package')
+    if not is_directory and '/'.join(lowered[:3]) == '_internal/assets/classisland' and name not in teaching:
+        raise ValueError('unlisted companion resource in archive or package')
 
 
-def check_package(directory, version, root):
+def check_package(directory, version, root, *, preview=False):
     """Stage hygiene before/after smoke, with complete source-bound teaching resources."""
-    artifact_name(version)
+    (preview_artifact_name if preview else artifact_name)(version)
     teaching = _release_teaching(root, version)
     directory = Path(os.path.abspath(directory))
     actual = {}
@@ -371,8 +388,8 @@ def _members(archive, teaching=None):
     return members
 
 
-def validate_release_zip(path, version, *, root=None):
-    artifact_name(version)
+def validate_release_zip(path, version, *, root=None, preview=False):
+    name_for_version = (preview_artifact_name if preview else artifact_name)(version)
     teaching = _release_teaching(root, version)
     path = Path(path)
     if path.stat().st_size > 512 * 1024 ** 2:
@@ -406,6 +423,8 @@ def validate_release_zip(path, version, *, root=None):
             manifest = json.loads(archive.read('RELEASE-MANIFEST.json').decode('utf-8-sig'))
             if not isinstance(manifest, dict) or manifest.get('app_version') != version:
                 raise ValueError('manifest version mismatch')
+            if preview and manifest.get('ci_validation_only') is not True:
+                raise ValueError('beta archives must be marked validation-only')
             if manifest.get('executable') != 'MyScreenDraw.exe' or manifest.get('hash_algorithm') != 'SHA-256':
                 raise ValueError('invalid manifest executable/hash algorithm')
             exe = archive.read('MyScreenDraw.exe')
@@ -417,12 +436,12 @@ def validate_release_zip(path, version, *, root=None):
         raise ValueError('invalid release archive or manifest') from exc
     if sha256(path) != before:
         raise ValueError('archive changed during validation')
-    return {'version': version, 'artifact': artifact_name(version),
+    return {'version': version, 'artifact': name_for_version,
             'zip_sha256': before, 'exe_sha256': exe_hash}
 
 
-def check_extracted(path, directory, version, *, root=None):
-    result = validate_release_zip(path, version, root=root)
+def check_extracted(path, directory, version, *, root=None, preview=False):
+    result = validate_release_zip(path, version, root=root, preview=preview)
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
             target = safe_path(Path(directory) / info.filename, directory)

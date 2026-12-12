@@ -285,6 +285,9 @@ class PptIntegration(QObject):
             self.panel.apply_window_opacity()
             return
         self.owns_live_page = True
+        dual = getattr(self.panel, "dual_board_window", None)
+        if dual is not None:
+            dual.hide()
         if self._normal is not None and not self._normal["entered"]:
             self._normal["entered"] = True
             self.canvas.is_drawing_mode = False

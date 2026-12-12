@@ -97,6 +97,22 @@ class ReleaseArtifactTests(unittest.TestCase):
         for path, expected in before.items():
             self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), expected)
 
+    def test_beta_preview_validation_does_not_enable_release(self):
+        version = '6.0.0-beta.1'
+        self.write_zip(version=version)
+        with self.assertRaisesRegex(ValueError, 'validation-only'):
+            artifact.validate_release_zip(self.zip, version, preview=True)
+        with zipfile.ZipFile(self.zip) as archive:
+            manifest = json.loads(archive.read('RELEASE-MANIFEST.json').decode('utf-8-sig'))
+        manifest['ci_validation_only'] = True
+        self.write_zip(version=version, extras={'RELEASE-MANIFEST.json': json.dumps(manifest)})
+        result = artifact.validate_release_zip(self.zip, version, preview=True)
+        self.assertEqual(result['artifact'], 'MyScreenDraw-v6.0.0-beta.1-windows-x64.zip')
+        with self.assertRaisesRegex(ValueError, 'stable version'):
+            artifact.validate_release_zip(self.zip, version)
+        with self.assertRaisesRegex(ValueError, 'stable version'):
+            artifact.artifact_name(version)
+
     def test_old_version_rejected_even_with_current_filename(self):
         self.write_zip(version='6.0.0-beta.8')
         with self.assertRaisesRegex(ValueError, 'version'):

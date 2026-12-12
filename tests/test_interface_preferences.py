@@ -119,7 +119,7 @@ def test_startup_preferences_precede_application_and_translator_construction():
                  and isinstance(node.test, ast.Compare)
                  and ast.unparse(node.test) == "__name__ == '__main__'")
     source = ast.unparse(entry)
-    assert source.index("initialize_interface_preferences()") < source.index("QApplication(sys.argv)")
+    assert source.index("initialize_interface_preferences()") < source.index("SystemInputApplication(sys.argv)")
     assert source.index("initialize_interface_preferences()") < source.index("install_qt_translations(app)")
 
 

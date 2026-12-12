@@ -12,6 +12,53 @@ def settle(app):
     QTest.qWait(5)
 
 
+@pytest.mark.parametrize('toolbar_y', [280, 390, 500])
+def test_settings_keeps_reading_height_when_toolbar_crosses_the_screen(rig, app, monkeypatch, toolbar_y):
+    panel, _ = rig.fresh()
+    screen = QRect(0, 0, 1280, 720)
+    monkeypatch.setattr(panel, 'screen_geometry', lambda *_: QRect(screen))
+    panel.set_orientation('landscape')
+    panel.toolbar_window.show()
+    monkeypatch.setattr(panel.toolbar_window, 'frameGeometry', lambda: QRect(100, toolbar_y, 1000, 60))
+    panel.open_settings_panel()
+    settle(app)
+    settings = panel.settings_panel
+    assert settings.height() >= 640, 'Toolbar avoidance must not compress settings into a strip'
+    assert settings.width() >= 760
+    assert panel.settings_scroll.viewport().height() >= 500
+    assert screen.contains(settings.frameGeometry())
+    stack = panel.floating_stack()
+    assert stack.index(settings) < stack.index(panel.toolbar_window)
+
+
+@pytest.mark.parametrize('screen', [QRect(0, 0, 800, 600), QRect(-960, 40, 960, 540),
+                                  QRect(1920, 100, 1366, 768), QRect(0, 0, 420, 360)])
+def test_settings_uses_available_screen_instead_of_a_fixed_narrow_column(rig, app, monkeypatch, screen):
+    panel, _ = rig.fresh()
+    monkeypatch.setattr(panel, 'screen_geometry', lambda *_: QRect(screen))
+    panel.open_settings_panel()
+    settle(app)
+    settings = panel.settings_panel
+    assert settings.width() >= min(760, screen.width()-64)
+    assert settings.height() >= min(640, screen.height()-64)
+    assert screen.contains(settings.frameGeometry())
+    assert panel.settings_scroll.horizontalScrollBar().maximum() == 0
+
+
+def test_safe_manual_settings_position_and_size_survive_toolbar_updates(rig, app, monkeypatch):
+    panel, _ = rig.fresh()
+    monkeypatch.setattr(panel, 'screen_geometry', lambda *_: QRect(0, 0, 1920, 1080))
+    panel.toolbar_window.show()
+    monkeypatch.setattr(panel.toolbar_window, 'frameGeometry', lambda: QRect(20, 20, 70, 400))
+    panel.logo_window.hide()
+    panel.open_settings_panel()
+    panel.settings_panel.move(1000, 100)
+    before = panel.settings_panel.geometry()
+    panel.reposition_settings_panel()
+    settle(app)
+    assert panel.settings_panel.geometry() == before
+
+
 def test_categories_show_only_one_page_and_keep_preferences(rig, app):
     panel, _ = rig.fresh()
     panel.open_settings_panel()
@@ -19,7 +66,7 @@ def test_categories_show_only_one_page_and_keep_preferences(rig, app):
     before = panel.collect_settings()
     assert navigation.current_page == "general"
     assert navigation.tree.topLevelItemCount() == 4
-    assert len(navigation.pages) == 15
+    assert len(navigation.pages) == 16
     for key, page in navigation.pages.items():
         navigation.select_page(key)
         settle(app)
@@ -40,7 +87,7 @@ def test_navigation_adapts_to_available_screen(rig, app, monkeypatch, width, sid
     assert navigation.tree.isVisible() == sidebar
     assert navigation.sidebar_toggle.isVisible()
     assert not navigation.rail.isVisible()
-    assert panel.settings_panel.width() == (640 if sidebar else 360)
+    assert panel.settings_panel.width() == (840 if sidebar else 752)
     assert QRect(0, 0, width, 900).contains(panel.settings_panel.frameGeometry())
 
 
@@ -54,7 +101,7 @@ def test_open_settings_reflows_when_the_host_moves_between_screens(rig, app, mon
     screen[0] = QRect(0, 0, new_width, 900)
     panel.reposition_settings_panel()
     settle(app)
-    assert panel.settings_panel.width() == (640 if new_width >= 1100 else 360)
+    assert panel.settings_panel.width() == (840 if new_width >= 1100 else 752)
     assert panel.settings_navigation.tree.isVisible() == (new_width >= 1100)
     assert panel.settings_navigation.current_page == "document"
     assert screen[0].contains(panel.settings_panel.frameGeometry())
@@ -154,6 +201,7 @@ def test_whole_sidebar_collapses_to_an_icon_rail_and_expands_with_the_same_menu_
     settle(app)
     before = panel.collect_settings()
     page_width = navigation.scroll.viewport().width()
+    scroll_width = navigation.scroll.width()
     window_width = panel.settings_panel.width()
     assert navigation.breadcrumb.x() == navigation.scroll.mapTo(navigation, QPoint()).x()
     toggle = navigation.sidebar_toggle
@@ -171,7 +219,9 @@ def test_whole_sidebar_collapses_to_an_icon_rail_and_expands_with_the_same_menu_
     assert navigation.breadcrumb.x() == navigation.scroll.mapTo(navigation, QPoint()).x()
     assert toggle.isVisible() and toggle.isEnabled()
     assert toggle.toolTip() == i18n.tr("settings_sidebar_expand")
-    assert navigation.scroll.viewport().width() == page_width + navigation.PANE_WIDTH - navigation.RAIL_WIDTH
+    # Wider content can remove the vertical scrollbar after the preview reflows.
+    assert navigation.scroll.width() == scroll_width + navigation.PANE_WIDTH - navigation.RAIL_WIDTH
+    assert navigation.scroll.viewport().width() >= page_width + navigation.PANE_WIDTH - navigation.RAIL_WIDTH
     assert panel.settings_panel.width() == window_width
     assert navigation.current_page == "appearance"
     assert panel.ui_opacity_slider.isVisible()

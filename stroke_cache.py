@@ -31,6 +31,8 @@ class StrokeCommand:
     clip_margin: float = 0.0
     index: int = -1
     parts: list = field(default_factory=list)
+    ink_key: object = None
+    ink_order: int = -1
 
 
 class StrokeGeometryCache:
@@ -54,6 +56,8 @@ class StrokeGeometryCache:
         self._command_cells = {}
         self._wide_commands = set()
         self.query_candidates = 0
+        self._ink_commands = {}
+        self._ink_orders = {}
 
     def sync(self, segments, grouped_styles, ink_radius):
         if (segments is not self.source or len(segments) < self.count or
@@ -88,6 +92,10 @@ class StrokeGeometryCache:
                                         clip_bounds=_rect(geometry, ink_radius(segment) + 1.0),
                                         index=len(self.commands))
                 self.commands.append(command)
+                if "ink" in segment:
+                    command.ink_key = (segment["id"], segment["pen"].color().rgba())
+                    command.ink_order = self._ink_orders.setdefault(segment["id"], self._next_part_order)
+                    self._ink_commands[id(segment)] = command.index
                 self._index_command(command)
             self._object_commands.setdefault(segment["id"], set()).add(command.index)
             self._source_orders.append(self._next_part_order)
@@ -95,7 +103,7 @@ class StrokeGeometryCache:
             self._next_part_order += 1
             # Preserve the original selection margin semantics, including normal
             # and marker strokes whose bounds intentionally omit their pen width.
-            margin = ink_radius(segment) if style else 0.0
+            margin = ink_radius(segment) if style or "ink" in segment else 0.0
             selection = (geometry[0] - margin, geometry[1] - margin,
                          geometry[2] + margin, geometry[3] + margin)
             object_id = segment["id"]
@@ -108,9 +116,55 @@ class StrokeGeometryCache:
         self.tail = segments[-1] if segments else None
         return self.commands
 
+    def refresh_ink(self, segments, changed, grouped_styles, ink_radius):
+        """Only the short live tip is mutable; never rebuild the whole stroke."""
+        cached = [segment for segment in changed if id(segment) in self._ink_commands]
+        same_source = self.source is segments
+        self.sync(segments, grouped_styles, ink_radius)
+        if not same_source:
+            return
+        for segment in cached:
+            index = self._ink_commands.get(id(segment))
+            if index is None or index >= len(self.commands):
+                continue
+            command = self.commands[index]
+            if command is None:
+                continue
+            margin = ink_radius(segment)
+            command.clip_bounds = _rect(command.bounds, margin + 1.0)
+            cells = self._command_cells.get(index)
+            rect = command.clip_bounds
+            # Live widths only grow towards their fixed body width. Most tip
+            # updates stay inside the same grid cells; avoid re-enumerating them.
+            if not (cells and rect.left() >= cells[0][0] * self.CELL_SIZE
+                    and rect.top() >= cells[0][1] * self.CELL_SIZE
+                    and rect.right() <= (cells[-1][0]+1) * self.CELL_SIZE
+                    and rect.bottom() <= (cells[-1][1]+1) * self.CELL_SIZE):
+                self._index_command(command)
+            a, b, c, d = command.bounds
+            object_id = segment["id"]
+            self.object_bounds[object_id] = _union(self.object_bounds.get(object_id),
+                                                   (a-margin, b-margin, c+margin, d+margin))
+
     def bounds_for(self, object_id):
         bounds = self.object_bounds.get(object_id)
         return _rect(bounds, 8.0) if bounds is not None else QRectF()
+
+    def paint_commands(self, clip):
+        """Composite each visible ink stroke once, even when contacts interleave."""
+        batches, ink = [], {}
+        for command in self.visible_commands(clip):
+            if command.ink_key is None:
+                batches.append((command.parts[0][0], command, None))
+                continue
+            segment = command.segment
+            key = command.ink_key
+            if key not in ink:
+                ink[key] = []
+                batches.append((command.ink_order, command, ink[key]))
+            ink[key].append(segment)
+        for _, command, segments in sorted(batches, key=lambda item: item[0]):
+            yield command, segments
 
 
     CELL_SIZE = 128
@@ -244,6 +298,8 @@ class StrokeGeometryCache:
     def _rebuild_objects(self, affected_ids, affected, remaining, grouped_styles, ink_radius):
         dirty = QRectF()
         for command in affected:
+            for _, segment in command.parts:
+                self._ink_commands.pop(id(segment), None)
             dirty = dirty.united(command.clip_bounds)
             self.commands[command.index] = None
             cells = self._command_cells.pop(command.index)
@@ -257,12 +313,19 @@ class StrokeGeometryCache:
                 del self.groups[(segment['id'], segment.get('style'), bool(segment.get('marker')))]
         for object_id in affected_ids:
             self._object_commands.pop(object_id, None)
+            self._ink_orders.pop(object_id, None)
+        for order, segment in remaining:
+            if "ink" in segment:
+                self._ink_orders.setdefault(segment["id"], order)
         rebuilt = StrokeGeometryCache()
         rebuilt.sync([segment for _, segment in remaining], grouped_styles, ink_radius)
         for previous, command in zip(affected, rebuilt.commands):
             command.index = previous.index
             command.parts = [(remaining[order][0], segment) for order, segment in command.parts]
             self.commands[command.index] = command
+            if command.ink_key is not None:
+                command.ink_order = self._ink_orders[command.segment['id']]
+                self._ink_commands[id(command.segment)] = command.index
             self._object_commands.setdefault(command.segment['id'], set()).add(command.index)
             self._index_command(command)
             dirty = dirty.united(command.clip_bounds)

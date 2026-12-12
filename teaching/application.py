@@ -622,6 +622,7 @@ class ApplicationTeachingHost(QObject):
             self.catalog, session_id=request.paths.session_id, registry=self.registry,
             owns=self.panel.lifecycle._owns_window, canvas=lambda: self.panel.canvas, translate=module.tr,
             prepare_fixture=self._prepare_fixture,
+            prepare_step=self._prepare_feature_step,
             reveal_actions={'open_file_panel': self._reveal_file, 'open_pen_panel': self._reveal_pen,
                             'open_eraser_panel': self._reveal_eraser, 'open_settings': self._reveal_settings,
                             'open_tools_panel': self._reveal_tools},
@@ -648,7 +649,15 @@ class ApplicationTeachingHost(QObject):
         names = ('toolbar_window', 'logo_window', 'menu_panel', 'select_panel', 'page_rail',
                  'settings_panel', 'text_panel', 'calc_panel', 'roster_panel',
                  'thumbnail_panel', 'mini_timer')
+        active_target = self.presenter.active_target_id or ''
+        if active_target.startswith('palm.'):
+            # A large settings window can fill the work area. Protect the
+            # actual practice control, not all unrelated settings behind it.
+            names = tuple(name for name in names if name != 'settings_panel')
         windows = [getattr(self.panel, name, None) for name in names]
+        dual = self.panel.dual_board_window
+        if dual is not None and dual.isVisible():
+            windows.extend(dual.floating_windows())
         if self.panel.main_frame.isVisible():
             windows.append(self.panel)
         return tuple(window.frameGeometry() for window in windows
@@ -715,6 +724,9 @@ class ApplicationTeachingHost(QObject):
         return _canvas_region(canvas, bounds)
 
     def _interaction_region(self):
+        active_target = self.presenter.active_target_id or ''
+        if active_target.startswith('palm.'):
+            return self.registry.global_rect(active_target) or QRect()
         canvas = self.panel.canvas
         if self.request.course_id == 'c11' and canvas.aids:
             aid = canvas.find_aid(canvas.active_aid_id) or canvas.aids[-1]
@@ -886,7 +898,9 @@ class ApplicationTeachingHost(QObject):
     def _busy(self):
         canvas = self.panel.canvas
         editor = getattr(self.panel, 'text_panel', None)
+        dual = self.panel.dual_board_window
         return bool(self._closed or self._center_ending or not self.context.ui_active or self._hidden_token is not None
+            or dual is not None and dual.isVisible() and dual.workspace.contacts
             or self._center_hidden or self.panel._document_transition_active or self.panel._unsaved_prompt_active
             or self.panel._autosave_future is not None or getattr(self.panel, '_teaching_document_batch', None)
             or QApplication.activeModalWidget() is not None
@@ -1091,6 +1105,10 @@ class ApplicationTeachingHost(QObject):
         if not self.panel.file_sub.isVisible():
             self.panel.handle_file_click()
 
+    def _prepare_feature_step(self, fixture, step):
+        from .feature_fixtures import prepare_feature_step
+        prepare_feature_step(self.panel, step.id)
+
     def _prepare_fixture(self, fixture):
         from .feature_fixtures import reset_feature_practice, prepare_feature_fixture
         reset_feature_practice(self.panel)
@@ -1268,7 +1286,8 @@ def run_practice_application(request: PracticeRequest, module: ModuleType) -> in
     if not context.paths.practice or context.ui_active or context.paths != request.paths:
         return 2
     module.initialize_interface_preferences()
-    app = QApplication.instance() or QApplication([sys.argv[0]])
+    from system_input import SystemInputApplication
+    app = SystemInputApplication.instance() or SystemInputApplication([sys.argv[0]])
     app.setQuitOnLastWindowClosed(False)
     socket = QLocalSocket()
     socket.connectToServer(request.channel)

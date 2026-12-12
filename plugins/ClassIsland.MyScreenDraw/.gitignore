@@ -1,0 +1,5 @@
+bin/
+obj/
+cipx/
+Tests/bin/
+Tests/obj/

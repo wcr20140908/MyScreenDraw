@@ -101,7 +101,9 @@ class _LauncherHarness(unittest.TestCase):
         self.windows = {}           # (class, title) -> showing?
         self._saved = {name: getattr(touch_keyboard, name) for name in
                        ("_shell_execute", "_invoke_com", "_find", "_find_all", "_showing",
-                        "launch_allowed", "_window_rect")}
+                        "launch_allowed", "_window_rect", "_target_hwnd", "_osk_launched_until")}
+        touch_keyboard._target_hwnd = 0
+        touch_keyboard._osk_launched_until = 0.
         touch_keyboard._shell_execute = self._fake_launch
         touch_keyboard._invoke_com = self._fake_com
         touch_keyboard._find = self._fake_find
@@ -356,9 +358,10 @@ class VisibilityTests(_LauncherHarness):
         self.assertEqual(touch_keyboard.backend(), "osk")
         self.assertEqual(touch_keyboard.keyboard_rect(), (0, 500, 1200, 300))
 
-    def test_hide_closes_whatever_is_up(self):
+    def test_hide_closes_an_owned_visible_osk(self):
         self.raise_window("osk")
         import ctypes
+        from unittest.mock import patch
 
         posted = []
         saved = ctypes.windll
@@ -373,10 +376,13 @@ class VisibilityTests(_LauncherHarness):
                 user32 = _U()
 
             ctypes.windll = _W()
-            self.assertTrue(touch_keyboard.hide())
+            self.assertFalse(touch_keyboard.hide(), "No process handle was acquired for this keyboard")
+            with patch.object(touch_keyboard, 'launched_pids', return_value={27}), \
+                 patch.object(touch_keyboard, '_window_pid', return_value=27):
+                self.assertTrue(touch_keyboard.hide())
         finally:
             ctypes.windll = saved
-        self.assertIn((touch_keyboard.WM_SYSCOMMAND, touch_keyboard.SC_CLOSE), posted)
+        self.assertEqual(posted, [(touch_keyboard.WM_SYSCOMMAND, touch_keyboard.SC_CLOSE)])
 
 
 class CloakTests(unittest.TestCase):
@@ -510,91 +516,41 @@ class DegradationTests(unittest.TestCase):
 
 
 class ShutdownTests(unittest.TestCase):
-    """5.4.0 request: "关闭软件后，无论是tabtip还是osk键盘，都应该顺带完成关闭".
+    def test_shutdown_closes_windows_and_releases_handles_without_terminating(self):
+        from unittest.mock import Mock, patch
+        owned = {4321: 0x123456789}
+        closed = Mock(return_value=['osk'])
+        release = Mock()
+        with (patch.object(touch_keyboard, '_owned_processes', owned),
+              patch.object(touch_keyboard, '_close_all_windows', closed),
+              patch.object(touch_keyboard, '_close_handle', release)):
+            self.assertEqual(touch_keyboard.shutdown(), (['osk'], []))
+        closed.assert_called_once_with()
+        release.assert_called_once_with(0x123456789)
+        self.assertEqual(owned, {})
 
-    Closing the window is not enough. TabTip normally answers SC_CLOSE by re-cloaking
-    itself and keeps running, so the user is left with a keyboard that pops back up on
-    the next text field, with our app gone and nothing to dismiss it. And before this
-    release nothing called any teardown at all: F12 goes exit_requested ->
-    QApplication.quit, and main.py has no closeEvent.
-    """
+    def test_shutdown_releases_handles_even_if_closing_raises(self):
+        from unittest.mock import Mock, patch
+        owned = {4321: 43}
+        release = Mock()
+        with (patch.object(touch_keyboard, '_owned_processes', owned),
+              patch.object(touch_keyboard, '_close_all_windows', side_effect=OSError('boom')),
+              patch.object(touch_keyboard, '_close_handle', release)):
+            self.assertEqual(touch_keyboard.shutdown(), ([], []))
+        release.assert_called_once_with(43)
+        self.assertEqual(owned, {})
 
-    def setUp(self):
-        self.closed = []
-        self.alive = set()
-        self.killed = []
-        self._saved = {name: getattr(touch_keyboard, name) for name in
-                       ("_close_all_windows", "_process_alive", "_terminate")}
-        self._grace = touch_keyboard.SHUTDOWN_GRACE_S
-        touch_keyboard.SHUTDOWN_GRACE_S = 0.0
-        touch_keyboard._close_all_windows = self._fake_close
-        touch_keyboard._process_alive = lambda pid: pid in self.alive
-        touch_keyboard._terminate = self._fake_terminate
-        self._pids = set(touch_keyboard._OUR_PIDS)
-        touch_keyboard._OUR_PIDS.clear()
-
-    def tearDown(self):
-        for name, value in self._saved.items():
-            setattr(touch_keyboard, name, value)
-        touch_keyboard.SHUTDOWN_GRACE_S = self._grace
-        touch_keyboard._OUR_PIDS.clear()
-        touch_keyboard._OUR_PIDS.update(self._pids)
-
-    def _fake_close(self):
-        self.closed.append(True)
-        return ["tabtip"]
-
-    def _fake_terminate(self, pid):
-        self.killed.append(pid)
-        self.alive.discard(pid)
-        return True
-
-    def test_shutdown_closes_the_windows(self):
-        touch_keyboard.shutdown()
-        self.assertTrue(self.closed, "退出时没有关闭键盘窗口")
-
-    def test_a_keyboard_that_ignores_the_close_is_terminated(self):
-        """TabTip 对 SC_CLOSE 通常只是重新 cloak，进程还在跑。"""
-        touch_keyboard._OUR_PIDS.add(4321)
-        self.alive.add(4321)
-        _closed, terminated = touch_keyboard.shutdown()
-        self.assertEqual(self.killed, [4321])
-        self.assertEqual(terminated, [4321])
-
-    def test_a_keyboard_that_exits_on_its_own_is_not_terminated(self):
-        touch_keyboard._OUR_PIDS.add(4321)      # 不在 alive 里＝已经自己退了
-        _closed, terminated = touch_keyboard.shutdown()
-        self.assertEqual(self.killed, [])
-        self.assertEqual(terminated, [])
-
-    def test_a_keyboard_we_did_not_start_is_left_alone(self):
-        """用户自己开着的键盘不是我们的，杀掉它比留着更糟。"""
-        self.alive.add(9999)                    # 活着，但不是我们启动的
-        touch_keyboard.shutdown()
-        self.assertEqual(self.killed, [])
-
-    def test_shutdown_forgets_the_pids_afterwards(self):
-        """留着已处理的 PID，下一次 shutdown 就会去杀一个被系统复用的 PID。"""
-        touch_keyboard._OUR_PIDS.add(4321)
-        self.alive.add(4321)
-        touch_keyboard.shutdown()
-        self.assertEqual(touch_keyboard.launched_pids(), set())
-
-    def test_shutdown_is_safe_with_nothing_launched(self):
-        closed, terminated = touch_keyboard.shutdown()
-        self.assertEqual(terminated, [])
-        self.assertIsInstance(closed, list)
-
-    def test_shutdown_clears_the_pids_even_if_closing_raises(self):
-        touch_keyboard._close_all_windows = lambda: (_ for _ in ()).throw(OSError("boom"))
-        touch_keyboard._OUR_PIDS.add(4321)
-        touch_keyboard.shutdown()
-        self.assertEqual(touch_keyboard.launched_pids(), set())
-
-    def test_launched_pids_is_a_copy(self):
-        touch_keyboard._OUR_PIDS.add(7)
-        touch_keyboard.launched_pids().clear()
-        self.assertIn(7, touch_keyboard._OUR_PIDS)
+    def test_reported_owned_pids_exclude_exited_process_handles(self):
+        from unittest.mock import Mock, patch
+        owned = {7: 71, 9: 91}
+        release = Mock()
+        with (patch.object(touch_keyboard, '_owned_processes', owned),
+              patch.object(touch_keyboard, '_handle_alive', lambda handle: handle == 91),
+              patch.object(touch_keyboard, '_close_handle', release)):
+            self.assertEqual(touch_keyboard.launched_pids(), {9})
+            touch_keyboard.launched_pids().clear()
+        self.assertEqual(owned, {9: 91})
+        release.assert_called_once_with(71)
 
 
 class ShutdownWindowScopeTests(_LauncherHarness):
@@ -620,8 +576,11 @@ class ShutdownWindowScopeTests(_LauncherHarness):
                       touch_keyboard.TABTIP_CORE_TITLE)] = False    # 存在但被 cloak
         self.assertEqual(touch_keyboard.hide(), False,
                          "这个用例假设 hide() 会跳过被 cloak 的窗口")
-        self.assertTrue(touch_keyboard._close_all_windows(),
-                        "shutdown 必须连被 cloak 的窗口一起关")
+        self.assertEqual(touch_keyboard._close_all_windows(), [], "不关别人打开的键盘")
+        from unittest.mock import patch
+        with patch.object(touch_keyboard, 'launched_pids', return_value={27}), patch.object(touch_keyboard, '_window_pid', return_value=27):
+            self.assertTrue(touch_keyboard._close_all_windows(),
+                            "shutdown 必须连自己启动但被 cloak 的窗口一起关")
 
 
 class OwedToggleTests(_LauncherHarness):

@@ -27,8 +27,12 @@ source_root = os.path.dirname(os.path.abspath(_spec_path))
 sys.path.insert(0, source_root)
 from teaching.packaging import collect_teaching_datas
 from packaging_policy import finalize_analysis
+from classisland_plugin_install import ASSET_DIR, PACKAGE_NAME, load_bundle
 
 teaching_datas = collect_teaching_datas(source_root)
+load_bundle(source_root)  # Reject missing, stale or damaged companion packages.
+companion_datas = [(os.path.join(source_root, ASSET_DIR, name), ASSET_DIR)
+                   for name in (PACKAGE_NAME, 'bundle.json')]
 software_guard_datas = []
 if os.path.isfile(os.path.join(source_root, "software_guard_icons.py")):
     icon_root = os.path.join(source_root, "assets/software_guard")
@@ -42,7 +46,7 @@ analysis = analyze_with_system_dlls(
     pathex=["."],
     binaries=[],
     # GPL 合规：发行包必须随附许可证与第三方组件声明（见 docs/provenance-audit.md）
-    datas=[("LICENSE", "."), ("THIRD_PARTY_LICENSES.txt", ".")] + teaching_datas + software_guard_datas,
+    datas=[("LICENSE", "."), ("THIRD_PARTY_LICENSES.txt", ".")] + teaching_datas + software_guard_datas + companion_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

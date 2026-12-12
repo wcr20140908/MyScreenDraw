@@ -3,7 +3,7 @@
 """Vector EPS (PostScript Level-2) export for MyScreenDraw pages.
 
 EPS 本质是 PostScript。本模块把「序列化页面」（`serialize_page` 的输出格式）翻译成
-矢量 PostScript 命令，供导出菜单的 EPS 选项使用。模块不含任何 Qt 依赖，便于单测。
+矢量 PostScript 命令，供导出菜单的 EPS 选项使用。实时笔锋按需使用与画布相同的轮廓。
 
 已知局限（已写入导出说明与 README）：
 - EPS 无 alpha：荧光笔等半透明色按白/黑板背景预乘成实色；
@@ -158,6 +158,28 @@ def _emit_segment(L, seg, height: int, board_style: str, dash_offset: float = 0.
     L.append(f"{_fmt(p1[0])} {_fmt(height - p1[1])} moveto")
     L.append(f"{_fmt(p2[0])} {_fmt(height - p2[1])} lineto")
     L.append("stroke")
+
+
+def _emit_ink(L, segments, height, board_style):
+    from PyQt6.QtCore import QLineF
+    from ink_stroke import ink_outline
+    path = ink_outline([{"line": QLineF(*s["p1"], *s["p2"]), "ink": s["ink"]} for s in segments])
+    color = _blend_color(segments[0].get("color", "#000000"), board_style)
+    L.extend([f"{_fmt(color[0])} {_fmt(color[1])} {_fmt(color[2])} setrgbcolor", "newpath"])
+    index = 0
+    while index < path.elementCount():
+        element = path.elementAt(index)
+        if element.isMoveTo():
+            L.append(f"{_fmt(element.x)} {_fmt(height-element.y)} moveto")
+        elif element.isLineTo():
+            L.append(f"{_fmt(element.x)} {_fmt(height-element.y)} lineto")
+        elif element.isCurveTo():
+            b, c = path.elementAt(index+1), path.elementAt(index+2)
+            L.append(f"{_fmt(element.x)} {_fmt(height-element.y)} {_fmt(b.x)} {_fmt(height-b.y)} "
+                     f"{_fmt(c.x)} {_fmt(height-c.y)} curveto")
+            index += 2
+        index += 1
+    L.append("fill")
 
 
 def _emit_shape(L, item, height: int, board_style: str):
@@ -339,7 +361,16 @@ def _eps_lines(page, width: int, height: int, board_style: str, decoded_images: 
     for img in page.get("images", []):
         _emit_image(L, img, height, decoded_images)
     dash_positions = {}
+    ink_groups = {}
     for seg in page.get("segments", []):
+        if "ink" in seg:
+            ink_groups.setdefault((seg.get("id"), seg.get("color")), []).append(seg)
+    for seg in page.get("segments", []):
+        if "ink" in seg:
+            ink = ink_groups.pop((seg.get("id"), seg.get("color")), None)
+            if ink:
+                _emit_ink(L, ink, height, board_style)
+            continue
         key = seg.get("id")
         offset, end = dash_positions.get(key, (0.0, None))
         if end != seg["p1"]:

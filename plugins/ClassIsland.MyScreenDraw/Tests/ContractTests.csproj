@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.0" />
+    <Compile Include="../Core/*.cs" Link="Core/%(Filename)%(Extension)" />
+    <Compile Include="../BridgeService.cs" Link="BridgeService.cs" />
+    <Compile Remove="NativeSdk/**/*.cs" />
+    <EmbeddedResource Include="../catalog.json" LogicalName="ClassIsland.MyScreenDraw.catalog.json" />
+  </ItemGroup>
+</Project>

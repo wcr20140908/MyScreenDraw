@@ -52,9 +52,10 @@ def test_startup_applies_saved_appearance_before_revealing_windows(panel, mode):
     assert panel.theme_name == mode and panel.ui_radius == 21
     assert "border-radius: 21px" in panel.styleSheet()
     assert panel.menu_panel.styleSheet() == panel.styleSheet()
-    assert panel.theme["frame"] in panel.toolbar_window.styleSheet()
+    assert panel.toolbar_window.material_layer.color.name() == panel.theme["frame"]
     assert not panel.icon_buttons["pen"].icon().isNull()
     assert panel.canvas.draw_state == "MARKER"
     panel.complete_startup_ui()
     assert panel.logo_window.isVisible() and panel.toolbar_window.isVisible()
-    assert panel.toolbar_window.windowOpacity() == pytest.approx(.73, abs=1 / 255)
+    assert panel.toolbar_window.windowOpacity() == 1.
+    assert panel.toolbar_window.material_layer.alpha == pytest.approx(.73)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -323,6 +324,30 @@ def _allowed_download(url, source):
 
 
 def download_component(destination, *, source="github", cancel_event=None, progress=None):
+    """Try the selected official line first; never bypass authentication to recover."""
+    if source not in _DOWNLOAD_HOSTS:
+        raise ComponentError("invalid_source")
+    target = _local(destination)
+    if target.exists():
+        raise ComponentError("invalid_path")
+    failures = []
+    report = progress or (lambda *_: None)
+    for index, line in enumerate((source, "gitcode" if source == "github" else "github")):
+        _cancel(cancel_event)
+        if index:
+            report("switching_source_" + line, 0, 0)
+        try:
+            return _download_component_from_source(target, source=line,
+                cancel_event=cancel_event, progress=report)
+        except ComponentError as error:
+            if error.code not in ("not_published", "download_failed"):
+                raise
+            failures.append(error.code)
+    raise ComponentError("not_published" if all(code == "not_published" for code in failures)
+                         else "download_failed")
+
+
+def _download_component_from_source(destination, *, source, cancel_event=None, progress=None):
     report = progress or (lambda *_: None)
     if source not in _DOWNLOAD_HOSTS:
         raise ComponentError("invalid_source")
@@ -343,13 +368,15 @@ def download_component(destination, *, source="github", cancel_event=None, progr
             response.close()
             raise ComponentError("untrusted_download")
         return response
+    created = completed = False
+    target = _local(destination)
     try:
         with open_asset(DESCRIPTOR_NAME) as response:
             raw = response.read(MAX_DESCRIPTOR + 1)
         manifest = verify_component_descriptor(raw)
-        target = _local(destination)
         report("downloading", 0, manifest["size"])
         with open_asset(ASSET_NAME) as response, target.open("xb") as out:
+            created = True
             declared = response.headers.get("Content-Length")
             if declared is not None and int(declared) != manifest["size"]:
                 raise ComponentError("checksum_mismatch")
@@ -365,10 +392,15 @@ def download_component(destination, *, source="github", cancel_event=None, progr
         if (total, digest.hexdigest()) != (manifest["size"], manifest["sha256"]):
             raise ComponentError("checksum_mismatch")
         _cancel(cancel_event)
+        completed = True
         return target, raw
     except urllib.error.HTTPError as exc:
+        exc.close()
         raise ComponentError("not_published" if exc.code == 404 else "download_failed") from exc
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, http.client.HTTPException) as exc:
         if isinstance(exc, ComponentError):
             raise
         raise ComponentError("download_failed") from exc
+    finally:
+        if created and not completed:
+            target.unlink(missing_ok=True)

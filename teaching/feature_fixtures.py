@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Private 6.4 practice: synthetic slideshow/recognition, real controls and storage."""
+"""Private feature fixtures: synthetic examples, real controls and storage."""
 import json
 import os
 from pathlib import Path
 from PyQt6.QtCore import QObject, QTimer, QRect, Qt, pyqtSignal, QBuffer, QIODevice
 from PyQt6.QtGui import QColor, QImage, QPainter, QFont
+from .board_lessons import DualPractice, PalmPractice
 from .feature_actions import publish
 
 FEATURE_FIXTURES = frozenset('features.c14.' + key for key in
-    ('ppt_ink', 'ppt_pages', 'background', 'ocr', 'classisland', 'profiles'))
+    ('ppt_ink', 'ppt_pages', 'background', 'ocr', 'classisland', 'profiles', 'palm_eraser', 'dual_whiteboard'))
 
 
 def slide_image(slide, size=(960, 540)):
@@ -116,7 +117,19 @@ class PracticeAsyncScope:
             scope.__exit__(None, None, None)
 
 
+def prepare_feature_step(panel, step):
+    for name in ('_palm_practice', '_dual_practice'):
+        practice = getattr(panel, name, None)
+        if practice is not None:
+            practice.prepare_step(step)
+
+
 def reset_feature_practice(panel):
+    for name in ('_palm_practice', '_dual_practice'):
+        practice = getattr(panel, name, None)
+        if practice is not None:
+            practice.close()
+            setattr(panel, name, None)
     fixture = getattr(panel, '_teaching_feature_fixture', None)
     if fixture is None:
         return
@@ -249,5 +262,10 @@ def prepare_feature_fixture(panel, fixture, paths):
             panel._undo_classroom_settings = None
             if panel.theme_name != 'light':
                 panel.toggle_theme()
+        elif fixture == 'features.c14.palm_eraser':
+            panel._palm_practice = PalmPractice(panel)
+        elif fixture == 'features.c14.dual_whiteboard':
+            panel.canvas.smart_shapes_enabled = False
+            panel._dual_practice = DualPractice(panel)
         panel.update_whiteboard_ui()
         panel.canvas.update()

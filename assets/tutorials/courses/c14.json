@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "id": "c14",
-  "revision": 1,
+  "revision": 2,
   "compat_revision": 1,
   "title_key": "teaching_c14_title",
   "chapters": [
@@ -505,6 +505,136 @@
           "id": "done",
           "title_key": "teaching_c14_profiles",
           "body_key": "teaching_c14_done"
+        }
+      ]
+    },
+    {
+      "id": "c14.palm_eraser",
+      "title_key": "teaching_c14_palm_eraser",
+      "fixture": "features.c14.palm_eraser",
+      "steps": [
+        {
+          "id": "intro",
+          "title_key": "teaching_c14_palm_eraser",
+          "body_key": "teaching_c14_palm_intro"
+        },
+        {
+          "id": "enable",
+          "title_key": "teaching_c14_palm_eraser",
+          "body_key": "teaching_c14_palm_enable",
+          "target": "palm.enable",
+          "input_policy": "target_only",
+          "wait": {"event": "palm.enabled", "outcome": "success"}
+        },
+        {
+          "id": "try",
+          "title_key": "teaching_c14_palm_eraser",
+          "body_key": "teaching_c14_palm_try",
+          "target": "palm.preview",
+          "input_policy": "target_only",
+          "wait": {"event": "palm.preview_erased", "outcome": "success"}
+        },
+        {
+          "id": "restore",
+          "title_key": "teaching_c14_palm_eraser",
+          "body_key": "teaching_c14_palm_restore",
+          "target": "palm.restore",
+          "input_policy": "target_only",
+          "wait": {"event": "palm.preview_restored", "outcome": "success"}
+        },
+        {
+          "id": "done",
+          "title_key": "teaching_c14_palm_eraser",
+          "body_key": "teaching_c14_palm_done"
+        }
+      ]
+    },
+    {
+      "id": "c14.dual_whiteboard",
+      "title_key": "teaching_c14_dual_whiteboard",
+      "fixture": "features.c14.dual_whiteboard",
+      "steps": [
+        {
+          "id": "intro",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_intro"
+        },
+        {
+          "id": "open",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_open",
+          "target": "dual.entry",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.opened", "outcome": "success"}
+        },
+        {
+          "id": "left_ink",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_left",
+          "target": "dual.left.canvas",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.ink_committed", "outcome": "success", "equals": {"side": "left"}}
+        },
+        {
+          "id": "right_ink",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_right",
+          "target": "dual.right.canvas",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.ink_committed", "outcome": "success", "equals": {"side": "right"}}
+        },
+        {
+          "id": "undo",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_undo",
+          "target": "dual.left.undo",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.history_undone", "outcome": "success", "equals": {"side": "left"}}
+        },
+        {
+          "id": "redo",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_redo",
+          "target": "dual.left.redo",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.history_redone", "outcome": "success", "equals": {"side": "left"}}
+        },
+        {
+          "id": "add",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_add",
+          "target": "dual.left.add",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.page_created", "outcome": "success", "equals": {"side": "left", "page": 2}}
+        },
+        {
+          "id": "leave",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_leave",
+          "target": "dual.left.leave",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.closed", "outcome": "success"}
+        },
+        {
+          "id": "reopen",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_reopen",
+          "target": "dual.entry",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.opened", "outcome": "success", "equals": {"retained": true}}
+        },
+        {
+          "id": "previous",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_previous",
+          "target": "dual.left.previous",
+          "input_policy": "target_only",
+          "wait": {"event": "dual.page_changed", "outcome": "success", "equals": {"side": "left", "page": 1, "has_ink": true}}
+        },
+        {
+          "id": "done",
+          "title_key": "teaching_c14_dual_whiteboard",
+          "body_key": "teaching_c14_dual_done"
         }
       ]
     }

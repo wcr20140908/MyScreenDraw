@@ -38,7 +38,7 @@ import pytest
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-FIELDS = tuple("""classisland ocr_bundle_dir handwriting software_guard software_guard_identities toolbar_layout infinite_whiteboard custom_color_schemes theme color_scheme pen_color pen_width pen_profiles pen_style calligraphy_angle
+FIELDS = tuple("""toolbar_material automation palm_eraser classisland ocr_bundle_dir handwriting software_guard software_guard_identities toolbar_layout infinite_whiteboard custom_color_schemes theme color_scheme pen_color pen_width pen_profiles pen_style calligraphy_angle
 pen_options eraser_type eraser_size marker_color marker_alpha_pct marker_width
 laser_color laser_width magnifier_zoom magnifier_size board_style smart_shapes
 smart_multitouch speed_width timer_mode timer_target panel_x panel_y panel_screen
@@ -83,6 +83,15 @@ def rig(tmp_path, monkeypatch, app):
     monkeypatch.setattr(main, "set_canvas_passthrough", Mock())
     from software_guard_integration import SoftwareGuardIntegration
     monkeypatch.setattr(SoftwareGuardIntegration, "_start_if_needed", lambda self: None)
+    def isolate_automation_preferences():
+        # Opt in only from rich_settings: other suites reuse this rig for real
+        # authenticated bridge traffic and must retain the actual server.
+        from automation_integration import AutomationIntegration
+        def set_automation_enabled(integration, enabled, *, persist=True):
+            integration.preferences = {"enabled": enabled is True}
+            if persist:
+                integration.panel.save_settings()
+        monkeypatch.setattr(AutomationIntegration, "set_enabled", set_automation_enabled)
     before = set(QApplication.topLevelWidgets())
     quit_on_close = app.quitOnLastWindowClosed()
     pairs = []
@@ -106,7 +115,8 @@ def rig(tmp_path, monkeypatch, app):
         panel.restore_position()
         return panel, canvas
 
-    yield SimpleNamespace(main=main, fresh=fresh, load=load, path=Path(main.CONFIG_FILE))
+    yield SimpleNamespace(main=main, fresh=fresh, load=load, path=Path(main.CONFIG_FILE),
+                          isolate_automation_preferences=isolate_automation_preferences)
     for panel, canvas in pairs:
         if panel.listener is not None:
             panel.listener.stop()
@@ -128,8 +138,12 @@ def rig(tmp_path, monkeypatch, app):
 def rich_settings(rig):
     """Produce the beta.8-format input using the real writer, not the loader."""
     from PyQt6.QtGui import QColor
+    rig.isolate_automation_preferences()
     p, c = rig.fresh()
     baseline = p.collect_settings()
+    p.set_toolbar_material("mica", persist=False)
+    p.automation.set_enabled(True, persist=False)
+    c.palm_eraser.configure({"enabled": True, "area": "large", "sensitivity": "high"})
     p.ocr_bundle_dir = str(rig.path.parent / "synthetic-ocr-models")
     p.classisland.load_preferences({"preflight": False, "require_annotation": True, "require_settings": True})
     # Exercise persistence without starting a monitor or granting real file identity.

@@ -147,6 +147,7 @@ for orientation in ("portrait", "landscape"):
         "toolbar": rendered(toolbar),
         "menu": menu_record,
         "settings": settings_record,
+        "settings_viewport": [panel.settings_scroll.viewport().width(), panel.settings_scroll.viewport().height()],
         "settings_button": rendered(settings_button),
         "settings_hint": rendered(hint),
         "settings_horizontal_overflow": horizontal_overflow,
@@ -263,7 +264,10 @@ def test_toolbar_logo_settings_and_submenu_fit_both_orientations(scale_probes):
             assert all(result["contained"].values()), result["contained"]
             assert result["settings_horizontal_overflow"] == 0
             assert result["settings_wrapped_labels_fit"]
-            assert result["settings"]["logical"][0] >= 300
+            screen_width, screen_height = data['virtual_logical_screen']
+            assert result['settings']['logical'][0] >= min(760, screen_width-64)
+            assert result['settings']['logical'][1] >= min(640, screen_height-64)
+            assert result['settings_viewport'][1] >= min(500, screen_height-160)
 
 
 def test_text_icons_and_complete_widgets_use_the_native_qt_factor(scale_probes):

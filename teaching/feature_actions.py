@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Result-based lessons for 6.4 features; ordinary application calls stay unchanged."""
+"""Result-based feature lessons; ordinary application calls stay unchanged."""
 from functools import wraps
 from PyQt6.QtWidgets import QPushButton, QToolButton
 
+from .board_lessons import BOARD_EVENTS, BOARD_TARGETS, board_bindings, reveal_board_target
+
 FEATURE_EVENTS = frozenset({'background.applied', 'profiles.saved', 'profiles.applied',
     'profiles.undone', 'profiles.exported', 'profiles.imported', 'ppt.practiced',
-    'classisland.captured', 'ocr.practiced'})
+    'classisland.captured', 'ocr.practiced'}) | BOARD_EVENTS
 FEATURE_TARGETS = frozenset({'feature.background', 'feature.profiles', 'feature.capture',
     'feature.ocr', 'ppt.pen', 'ppt.eraser', 'ppt.more', 'ppt.next', 'ppt.previous',
-    'ppt.preview', 'ppt.return', 'ppt.undo'})
+    'ppt.preview', 'ppt.return', 'ppt.undo'}) | BOARD_TARGETS
 
 
 def lesson_dialog(*names):
@@ -97,12 +99,16 @@ def feature_bindings(panel):
         bindings['ppt.' + key] = lambda key=key: panel.ppt.ui.toolbars[0].buttons[key] if panel.ppt else None
     for key, attr in (('next', 'next_button'), ('previous', 'previous_button'), ('preview', 'page_button')):
         bindings['ppt.' + key] = lambda attr=attr: getattr(panel.ppt.ui.navigation[0], attr, None) if panel.ppt else None
+    bindings.update(board_bindings(panel))
     return bindings
 
 
 def reveal_feature(panel, target):
     bus = panel.teaching_events
     with bus.suppress():
+        if target in BOARD_TARGETS:
+            reveal_board_target(panel, target)
+            return
         if target.startswith('ppt.'):
             if target in ('ppt.return', 'ppt.undo') and not panel.ppt.ui.more_menu.isVisible():
                 panel.ppt.action('more', panel.ppt.ui.toolbars[0].buttons['more'])

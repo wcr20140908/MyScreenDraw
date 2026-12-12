@@ -94,7 +94,9 @@ class CreationTests(PenStyleTestCase):
         widths = [s["pen"].widthF() for s in segs]
         middle = max(widths)
         self.assertLess(widths[0], middle * 0.7, "起笔没有渐粗")
-        self.assertLess(widths[-1], middle * 0.5, "收笔没有出锋")
+        # The line's QPen bounds contain its widest cross-section. The visible
+        # endpoint now has its own continuous width, rather than a thin line.
+        self.assertLess(segs[-1]["ink"][1], middle * 0.5, "收笔没有出锋")
 
     def test_arrow_pen_adds_a_two_stroke_head_at_the_tip(self):
         _sid, segs, _ = self.stroke("arrow", ((20, 100), (120, 100), (240, 100)))
@@ -118,7 +120,8 @@ class CreationTests(PenStyleTestCase):
 
 class PersistenceTests(PenStyleTestCase):
     def test_plain_pen_json_has_no_new_keys(self):
-        """没用新笔形的页面必须与旧版 JSON 一致：旧版本读新文件、diff 撤销都依赖这一点。"""
+        """关闭速度笔锋时仍使用旧式恒宽笔迹，历史文件格式不改变。"""
+        self.canvas.speed_width_enabled = False
         self.stroke("pen")
         data = self.main.serialize_page(self.canvas.capture_page())
         for seg in data["segments"]:

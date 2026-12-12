@@ -7,6 +7,7 @@ The spec is executed with inert build targets, never with PyInstaller itself.
 from pathlib import Path
 import os
 import runpy
+import shutil
 import stat
 import sys
 from types import ModuleType, SimpleNamespace
@@ -15,6 +16,11 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def companion_datas(root):
+    from classisland_plugin_install import ASSET_DIR, PACKAGE_NAME
+    return [(os.path.join(root, ASSET_DIR, name), ASSET_DIR) for name in (PACKAGE_NAME, 'bundle.json')]
 
 
 def write_resource(root, relative, data=b'synthetic packaging data'):
@@ -67,6 +73,11 @@ def spec_runner(tmp_path, monkeypatch):
         return record
 
     def run(root, *, analysis_target=analysis):
+        # The current spec validates the companion even when teaching assets
+        # are absent. Use the tracked package without installing or loading it.
+        for (source, _), (destination, _) in zip(companion_datas(ROOT), companion_datas(root)):
+            Path(destination).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
         spec_path = root / 'MyScreenDraw.spec'
         spec_path.write_text((ROOT / 'MyScreenDraw.spec').read_text(encoding='utf-8'),
                              encoding='utf-8')
@@ -110,8 +121,9 @@ def test_spec_includes_every_resource_at_the_runtime_catalog_path(source_root, s
     datas = calls[0][2]['datas']
     assert datas[:2] == [('LICENSE', '.'), ('THIRD_PARTY_LICENSES.txt', '.')]
     expected = {(str(path), path.parent.relative_to(source_root).as_posix()) for path in files}
+    expected.update(companion_datas(source_root))
     assert set(datas[2:]) == expected
-    assert len(datas) == len(files) + 2
+    assert len(datas) == len(expected) + 2
     assert all(isinstance(part, str) for pair in datas for part in pair)
 
 
@@ -119,14 +131,14 @@ def test_spec_keeps_legacy_release_without_resources_and_warns_unavailable(sourc
     run, _ = spec_runner
     with pytest.warns(RuntimeWarning, match='teaching.*unavailable'):
         _, calls = run(source_root)
-    assert calls[0][2]['datas'] == [('LICENSE', '.'), ('THIRD_PARTY_LICENSES.txt', '.')]
+    assert calls[0][2]['datas'] == [('LICENSE', '.'), ('THIRD_PARTY_LICENSES.txt', '.')] + companion_datas(source_root)
     exe = next(call[2] for call in calls if call[0] == 'EXE')
     collect = next(call[2] for call in calls if call[0] == 'COLLECT')
     assert exe['console'] is False
     assert exe['upx'] is False and collect['upx'] is False
     assert exe['version'] == 'version_info.txt'
     assert exe['name'] == collect['name'] == 'MyScreenDraw'
-    assert not (source_root / 'assets').exists()
+    assert not (source_root / 'assets' / 'tutorials').exists()
 
 
 def test_spec_rejects_partial_resources_before_analysis(source_root, spec_runner):

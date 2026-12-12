@@ -273,3 +273,29 @@ def test_real_layout_four_schemes_opacity_and_private_audio(tool_panel):
     saved = json.loads(panel.runtime_context.paths.config_file.read_text(encoding='utf-8'))
     assert saved['timer_alarm_volume'] == panel.timer_alarm_volume == 40
     done(engine)
+
+
+@pytest.mark.parametrize('material', ['frost', 'mica', 'liquid'])
+@pytest.mark.parametrize('broken', ['', 'background', 'controls', 'settings', 'menu', 'ink'])
+def test_opacity_lesson_requires_real_background_alpha_and_opaque_controls(tool_panel, material, broken):
+    from teaching.interface_actions import _details, _snapshot
+    panel = tool_panel
+    panel.open_settings_panel()
+    panel.set_toolbar_material(material, persist=False)
+    panel.set_ui_opacity(100)
+    before = _snapshot(panel, 'settings.opacity_changed')
+    panel.set_ui_opacity(65)
+    if broken == 'background':
+        panel.toolbar_window.material_layer.alpha = 1.
+    elif broken == 'controls':
+        panel.toolbar_window.setWindowOpacity(.65)
+    elif broken == 'settings':
+        panel.settings_panel.setWindowOpacity(.65)
+    elif broken == 'menu':
+        panel.menu_panel.setWindowOpacity(1.)
+    elif broken == 'ink':
+        panel.canvas.setWindowOpacity(.65)
+    result = _details(panel, 'settings.opacity_changed', before)
+    assert result['saved'] and result['percent'] == 65 and result['changed']
+    assert result['applied'] == (broken in ('', 'ink'))
+    assert result['ink_unchanged'] == (broken != 'ink')

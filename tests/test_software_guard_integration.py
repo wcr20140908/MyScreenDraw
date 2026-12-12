@@ -74,7 +74,7 @@ def test_host_settings_have_default_off_cards_and_no_worker():
     assert not panel.software_guard._started
 
 
-def test_settings_width_stays_compact_with_software_cards():
+def test_settings_width_uses_reading_space_without_overflow_from_software_cards():
     import main
     from PyQt6.QtWidgets import QApplication
     app = QApplication.instance() or QApplication([])
@@ -84,6 +84,7 @@ def test_settings_width_stays_compact_with_software_cards():
     panel.pause_callbacks()
     panel.open_settings_panel()
     app.processEvents()
-    assert panel.settings_panel.width() <= 400
-    assert panel._settings_want_width <= 400
+    screen = panel.screen_geometry(panel)
+    assert 600 <= panel.settings_panel.width() <= screen.width()
+    assert panel._settings_want_width == 840
     assert panel.settings_scroll.widget().width() <= panel.settings_scroll.viewport().width()

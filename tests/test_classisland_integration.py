@@ -5,12 +5,14 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QApplication, QDialog
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt, QTimer
+from PyQt6.QtGui import QKeyEvent, QKeySequence, QMouseEvent, QShortcut, QShortcutEvent, QWheelEvent
+from PyQt6.QtWidgets import QApplication, QDialog, QStyle, QStyleOptionSlider
 
 import classisland_integration as integration
 from classisland_schedule import GuardConfig, hash_password, profile_to_document
 from test_classisland_schedule import at, profile
+from test_dual_whiteboard import point, stroke
 
 
 @pytest.fixture
@@ -99,6 +101,189 @@ def test_open_settings_are_closed_when_new_protected_break_starts(rig):
     assert rig.guard.annotation_locked()
     rig.move(at(8, 49, 30))
     assert not rig.guard.annotation_locked()
+
+
+def open_dual_before_break(rig):
+    rig.move(at(8, 39))
+    rig.panel.set_submenu_animations_enabled(False, persist=False)
+    assert rig.panel.set_dual_board_enabled(True)
+    rig.guard.tick()
+    window = rig.panel.dual_board_window
+    for canvas in window.workspace.canvases.values():
+        canvas.smart_shapes_enabled = False
+        canvas.speed_width_enabled = False
+    return window
+
+
+@pytest.mark.parametrize("kind", [
+    QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove,
+    QEvent.Type.MouseButtonRelease, QEvent.Type.TabletPress, QEvent.Type.TabletMove,
+    QEvent.Type.TabletRelease, QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate,
+    QEvent.Type.TouchEnd, QEvent.Type.TouchCancel, QEvent.Type.KeyPress,
+    QEvent.Type.KeyRelease, QEvent.Type.InputMethod, QEvent.Type.Wheel,
+    QEvent.Type.Shortcut,
+])
+def test_open_dual_board_protects_all_input_during_new_break(rig, monkeypatch, kind):
+    window = open_dual_before_break(rig)
+    fake_password(monkeypatch)
+    rig.move(at(8, 40))
+    assert rig.guard.annotation_locked()
+    for side, panel in window.workspace.panels.items():
+        for target in (window.workspace.canvases[side], panel.toolbar_window,
+                       panel.icon_buttons["pen"], panel.menu_panel, panel.pen_slider):
+            if kind == QEvent.Type.Shortcut:
+                shortcut = QShortcut(QKeySequence("Ctrl+L"), target)
+                assert rig.guard.eventFilter(shortcut, QShortcutEvent(shortcut.key(), shortcut))
+            else:
+                assert rig.guard.eventFilter(target, QEvent(kind)), (side, target, kind)
+
+
+def test_dual_board_lock_settles_both_live_contacts_and_preserves_undo(rig):
+    window = open_dual_before_break(rig)
+    board = window.workspace
+    left = board.canvases["left"]
+    local = QPointF(left.rect().center())
+    QApplication.sendEvent(left, QMouseEvent(QEvent.Type.MouseButtonPress, local, local,
+        Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    assert board.begin_contact(("pen", 7), point(board, "right", 200, 300))
+    board.move_contact("mouse", point(board, "left", 600, 500))
+    board.move_contact(("pen", 7), point(board, "right", 600, 500))
+    assert board._mouse_down
+    assert all(canvas.last_point is not None for canvas in board.canvases.values())
+    rig.move(at(8, 40))
+    rig.guard.tick()
+    assert not board.contacts and not board._mouse_down
+    assert all(canvas.last_point is None for canvas in board.canvases.values())
+    assert all(len(board.sides[side].undo) == 1 for side in ("left", "right"))
+    rig.guard.tick()
+    assert all(len(board.sides[side].undo) == 1 for side in ("left", "right"))
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_dual_board_locked_ui_cannot_draw_undo_or_change_width(rig, monkeypatch, side):
+    window = open_dual_before_break(rig)
+    board = window.workspace
+    stroke(board, side)
+    canvas, panel = board.canvases[side], board.panels[side]
+    local = QPointF(canvas.rect().center())
+    original = board.document()
+    fake_password(monkeypatch)
+    rig.move(at(8, 40))
+    rig.guard.tick()
+    QApplication.sendEvent(canvas, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Z,
+                                           Qt.KeyboardModifier.ControlModifier))
+    QApplication.sendEvent(canvas, QMouseEvent(QEvent.Type.MouseButtonPress, local, local,
+        Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    QApplication.sendEvent(panel.pen_slider, QWheelEvent(QPointF(1, 1), QPointF(1, 1), QPoint(), QPoint(0, 120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    assert not board.contacts and board.document() == original
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_dual_board_unlock_consumes_first_key_then_allows_next_action(rig, monkeypatch, side):
+    window = open_dual_before_break(rig)
+    board = window.workspace
+    stroke(board, side)
+    rig.move(at(8, 40))
+    rig.guard.tick()
+    calls = fake_password(monkeypatch, verified=True)
+    def undo():
+        QApplication.sendEvent(board.canvases[side], QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Z,
+                                               Qt.KeyboardModifier.ControlModifier))
+    undo()
+    assert calls == ["verify"] and board.sides[side].strokes
+    undo()
+    assert not board.sides[side].strokes
+
+
+def test_dual_board_protection_does_not_capture_unrelated_window(rig, monkeypatch):
+    from PyQt6.QtWidgets import QWidget
+    open_dual_before_break(rig)
+    calls = fake_password(monkeypatch)
+    rig.move(at(8, 40))
+    unrelated = QWidget()
+    assert not rig.guard.eventFilter(unrelated, QEvent(QEvent.Type.KeyPress))
+    assert not calls
+
+
+def test_dual_board_owned_shortcut_is_blocked_before_activation(rig, monkeypatch):
+    window = open_dual_before_break(rig)
+    activations = []
+    shortcut = QShortcut(QKeySequence("Ctrl+L"), window.workspace.panels["right"].menu_panel)
+    shortcut.activated.connect(lambda: activations.append(True))
+    fake_password(monkeypatch)
+    rig.move(at(8, 40))
+    assert rig.guard.eventFilter(shortcut, QShortcutEvent(shortcut.key(), shortcut))
+    QApplication.sendEvent(shortcut, QShortcutEvent(shortcut.key(), shortcut))
+    assert not activations
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_dual_board_lock_cancels_previously_pressed_toolbar_button(rig, side):
+    from PyQt6.QtTest import QTest
+    window = open_dual_before_break(rig)
+    button = window.workspace.panels[side].icon_buttons["eraser"]
+    QTest.mousePress(button, Qt.MouseButton.LeftButton)
+    assert button.isDown()
+    rig.move(at(8, 40))
+    rig.guard.tick()
+    assert not button.isDown()
+    assert window.workspace.sides[side].tool == "pen"
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_dual_board_lock_cancels_width_slider_drag(rig, monkeypatch, side):
+    from PyQt6.QtTest import QTest
+    window = open_dual_before_break(rig)
+    panel = window.workspace.panels[side]
+    panel.icon_buttons["pen"].click()
+    slider = panel.pen_slider
+    option = QStyleOptionSlider()
+    slider.initStyleOption(option)
+    handle = slider.style().subControlRect(QStyle.ComplexControl.CC_Slider, option,
+                                          QStyle.SubControl.SC_SliderHandle, slider)
+    QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=handle.center())
+    assert slider.isSliderDown()
+    before = slider.value()
+    rig.move(at(8, 40))
+    rig.guard.tick()
+    assert not slider.isSliderDown()
+    fake_password(monkeypatch)
+    QTest.mouseMove(slider, QPoint(slider.width()-2, slider.height()//2))
+    QTest.mouseRelease(slider, Qt.MouseButton.LeftButton,
+                       pos=QPoint(slider.width()-2, slider.height()//2))
+    assert slider.value() == before and panel.canvas.pen_width == before
+    calls = fake_password(monkeypatch, verified=True)
+    QTest.mousePress(slider, Qt.MouseButton.LeftButton, pos=handle.center())
+    assert calls == ["verify"] and slider.value() == before
+    end = QPointF(slider.width()-2, slider.height()//2)
+    QApplication.sendEvent(slider, QMouseEvent(QEvent.Type.MouseMove, end, end,
+        Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    QTest.mouseRelease(slider, Qt.MouseButton.LeftButton, pos=end.toPoint())
+    assert slider.value() == before and panel.canvas.pen_width == before
+    QTest.keyClick(slider, Qt.Key.Key_Right)
+    assert slider.value() == before+1 and panel.canvas.pen_width == before+1
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_dual_board_lock_stops_held_width_slider_repeat(rig, side):
+    from PyQt6.QtTest import QTest
+    from PyQt6.QtWidgets import QAbstractSlider
+    window = open_dual_before_break(rig)
+    panel = window.workspace.panels[side]
+    panel.icon_buttons["pen"].click()
+    slider = panel.pen_slider
+    before = slider.value()
+    QTest.mousePress(slider, Qt.MouseButton.LeftButton,
+                     pos=QPoint(slider.width()-2, slider.height()//2))
+    assert slider.value() > before
+    assert slider.repeatAction() != QAbstractSlider.SliderAction.SliderNoAction
+    before = slider.value()
+    rig.move(at(8, 40))
+    rig.guard.tick()
+    QTest.qWait(700)
+    assert slider.value() == before and panel.canvas.pen_width == before
+    assert slider.repeatAction() == QAbstractSlider.SliderAction.SliderNoAction
 
 
 def test_preflight_prepared_before_t30_shows_once_and_expires_at_class(rig):

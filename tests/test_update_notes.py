@@ -293,13 +293,14 @@ def test_markdown_blocks_html_and_resource_loading_and_unsafe_links(controller, 
 @pytest.fixture
 def panel():
     panel = main.ControlPanel()
+    panel.canvas = main.DrawingCanvas(panel)
     panel.update_check_timer.stop()
     panel.timer.stop()
     panel.autosave_timer.stop()
     panel.apply_theme()
     yield panel
     from conftest import _dispose_offscreen_widgets
-    _dispose_offscreen_widgets(QApplication.instance(), [panel])
+    _dispose_offscreen_widgets(QApplication.instance(), [panel.canvas, panel])
 
 
 def test_real_settings_keeps_known_release_on_error_and_clears_when_current(panel):

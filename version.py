@@ -1,5 +1,5 @@
 ﻿# SPDX-FileCopyrightText: MyScreenDraw contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Single source of truth for application versioning."""
-VERSION = "6.4.0"
+VERSION = "6.5.0-beta.1"
 APP_VERSION = f"v{VERSION}"
