@@ -1,2 +1,6 @@
 # Preserve PDF byte offsets when checking out offline teaching assets on Windows.
 assets/tutorials/fixtures/*.pdf -text
+
+# The companion descriptor hashes production sources byte-for-byte. Keep the
+# original LF bytes on Windows as well as Unix checkouts.
+plugins/ClassIsland.MyScreenDraw/** text eol=lf
