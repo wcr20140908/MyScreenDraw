@@ -18,6 +18,7 @@ from pathlib import Path
 import threading
 from typing import Callable
 
+from i18n import tr, trf
 from PyQt6.QtCore import QObject, QThread, Qt, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage, QPixmap
 from PyQt6.QtWidgets import (
@@ -183,7 +184,7 @@ class HandwritingCorrectionDialog(QDialog):
                  request_id: int = 0, is_request_current: Callable[[int], bool] | None = None,
                  selected_ink: QImage | None = None):
         super().__init__(parent)
-        self.setWindowTitle("手写识别 · 人工校正")
+        self.setWindowTitle(tr('ocr_review_title'))
         self.resize(560, 390)
         self._ocr_result = result
         self.request_id = request_id
@@ -194,7 +195,7 @@ class HandwritingCorrectionDialog(QDialog):
         layout = QVBoxLayout(self)
         self.ink_preview = QLabel(self)
         self.ink_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.ink_preview.setAccessibleName("所选原笔迹（白底预览）")
+        self.ink_preview.setAccessibleName(tr('ocr_ink_preview'))
         if selected_ink is not None:
             try:
                 preview = _prepare_image(selected_ink)
@@ -212,26 +213,26 @@ class HandwritingCorrectionDialog(QDialog):
         self.confidence_label.setTextFormat(Qt.TextFormat.PlainText)
         self.confidence_label.setWordWrap(True)
         if result.ok:
-            value = "未提供" if result.confidence is None else f"{result.confidence:.0%}"
-            warning = "低置信度：请逐字核对。" if result.low_confidence else "请人工核对。"
-            self.confidence_label.setText(f"模型平均置信度：{value}（不代表正确率）。{warning}")
+            value = tr('ocr_unknown_confidence') if result.confidence is None else f"{result.confidence:.0%}"
+            warning = tr('ocr_low_confidence') if result.low_confidence else tr('ocr_check_text')
+            self.confidence_label.setText(trf('ocr_confidence', value=value, warning=warning))
         else:
             self.confidence_label.setText(result.message)
         layout.addWidget(self.confidence_label)
         self.editor = QPlainTextEdit(self)
-        self.editor.setPlaceholderText("请核对中文、英文、数字和标点；可编辑多行文字")
+        self.editor.setPlaceholderText(tr('ocr_editor_hint'))
         self.editor.setPlainText(result.text if result.ok else "")
         self.editor.setEnabled(result.ok)
         layout.addWidget(self.editor, 1)
         self.validation_label = QLabel(self)
         self.validation_label.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.validation_label)
-        self.preservation_label = QLabel("确认后仅插入文字，原笔迹保留；取消不会修改文档。", self)
+        self.preservation_label = QLabel(tr('ocr_keep_ink'), self)
         self.preservation_label.setWordWrap(True)
         layout.addWidget(self.preservation_label)
         buttons = QDialogButtonBox(self)
-        self.insert_button = buttons.addButton("确认插入", QDialogButtonBox.ButtonRole.AcceptRole)
-        buttons.addButton("取消", QDialogButtonBox.ButtonRole.RejectRole)
+        self.insert_button = buttons.addButton(tr('ocr_confirm_insert'), QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(tr('cancel'), QDialogButtonBox.ButtonRole.RejectRole)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -246,13 +247,13 @@ class HandwritingCorrectionDialog(QDialog):
         text = self.editor.toPlainText()
         valid = self._active and self._ocr_result.ok and valid_insertion_text(text) and not self._emitted
         self.insert_button.setEnabled(valid)
-        self.validation_label.setText(f"文字最多 {MAX_TEXT_CHARS} 字符。" if len(text) > MAX_TEXT_CHARS else "")
+        self.validation_label.setText(trf('ocr_text_limit', limit=MAX_TEXT_CHARS) if len(text) > MAX_TEXT_CHARS else "")
 
     def set_output_mode(self, mode):
         replacing = mode == "replace"
-        self.preservation_label.setText("确认后将所选原笔迹替换为文本；取消不修改文档，替换可撤销。" if replacing
-                                       else "确认后仅插入文字，原笔迹保留；取消不会修改文档。")
-        self.insert_button.setText("确认替换" if replacing else "确认插入")
+        self.preservation_label.setText(tr('ocr_replace_ink') if replacing
+                                       else tr('ocr_keep_ink'))
+        self.insert_button.setText(tr('ocr_confirm_replace') if replacing else tr('ocr_confirm_insert'))
 
     def invalidate_request(self) -> None:
         self._active = False
@@ -292,7 +293,7 @@ class HandwritingOCRSettingsDialog(QDialog):
         self._prepare_dialog = prepare_dialog
         self._directory_picker = None
         self.finished.connect(self._close_directory_picker)
-        self.setWindowTitle("离线手写识别 · 运行环境与模型")
+        self.setWindowTitle(tr('ocr_runtime_title'))
         self.resize(600, 300)
         layout = QVBoxLayout(self)
         self.runtime_label = QLabel(self)
@@ -300,34 +301,33 @@ class HandwritingOCRSettingsDialog(QDialog):
         self.runtime_label.setWordWrap(True)
         layout.addWidget(self.runtime_label)
         self.refresh_runtime()
-        self.runtime_path_label = QLabel(f"当前进程的受信 Python runtime 目录：{sys.prefix}\n"
-                                        "不切换解释器、不执行自定义脚本；独立 runtime 须由管理员用受信 Python 启动程序。", self)
+        self.runtime_path_label = QLabel(trf('ocr_runtime_path', path=sys.prefix), self)
         self.runtime_path_label.setTextFormat(Qt.TextFormat.PlainText)
         self.runtime_path_label.setWordWrap(True)
         layout.addWidget(self.runtime_path_label)
-        explanation = QLabel("可选运行依赖：numpy + rapidocr==3.10.0 + onnxruntime。\n请由管理员在程序使用的 Python 环境中准备依赖；本程序不会安装或下载。", self)
+        explanation = QLabel(tr('ocr_dependencies_hint'), self)
         explanation.setWordWrap(True)
         layout.addWidget(explanation)
-        layout.addWidget(QLabel("已验收的本地 PP-OCRv5 模型包目录（含 manifest.json）：", self))
+        layout.addWidget(QLabel(tr('ocr_model_folder'), self))
         row = QHBoxLayout()
         self.bundle_edit = QLineEdit(str(bundle_dir), self)
-        self.bundle_edit.setPlaceholderText("选择本地模型包目录")
+        self.bundle_edit.setPlaceholderText(tr('ocr_model_folder'))
         row.addWidget(self.bundle_edit, 1)
-        browse = QPushButton("浏览…", self)
+        browse = QPushButton(tr('ocr_browse'), self)
         browse.clicked.connect(self._browse)
         row.addWidget(browse)
         layout.addLayout(row)
-        self.model_label = QLabel("模型未验证；目录配置不是验收，识别前将校验所有 SHA256。", self)
+        self.model_label = QLabel(tr('ocr_model_unverified'), self)
         self.model_label.setWordWrap(True)
         layout.addWidget(self.model_label)
-        layout.addWidget(QLabel("仅处理选中的笔迹图像，不抓桌面/背景；原笔迹保留。", self))
+        layout.addWidget(QLabel(tr('ocr_privacy'), self))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, parent=self)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("使用此目录")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr('ocr_use_folder'))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr('cancel'))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        self.bundle_edit.textChanged.connect(lambda: self.model_label.setText("模型未验证；识别前将校验所有 SHA256。"))
+        self.bundle_edit.textChanged.connect(lambda: self.model_label.setText(tr('ocr_model_unverified')))
 
     @property
     def selected_bundle_dir(self) -> str:
@@ -347,7 +347,7 @@ class HandwritingOCRSettingsDialog(QDialog):
             return
         # A native static picker has no QWidget in the host's stacking chain.
         # Keep this explicit directory dialog managed above the model settings.
-        picker = QFileDialog(self, "选择离线 PP-OCRv5 模型包", self.selected_bundle_dir)
+        picker = QFileDialog(self, tr('ocr_choose_model'), self.selected_bundle_dir)
         picker.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         picker.setOption(QFileDialog.Option.ShowDirsOnly, True)
         picker.setFileMode(QFileDialog.FileMode.Directory)
@@ -374,16 +374,18 @@ class HandwritingOCRSettingsDialog(QDialog):
     def accept(self) -> None:
         raw = self.selected_bundle_dir
         if not raw or raw.startswith(("\\\\", "//")) or "://" in raw:
-            self.model_label.setText("请选择本地目录；不接受 URL 或网络共享。模型未验证。")
+            self.model_label.setText(tr('ocr_local_only'))
             return
         try:
             path = Path(raw).expanduser().resolve(strict=True)
             if not path.is_dir() or not (path / "manifest.json").is_file():
                 raise ValueError()
         except (OSError, ValueError):
-            self.model_label.setText("目录或 manifest.json 不存在。模型未验证，识别未就绪。")
+            self.model_label.setText(tr('ocr_folder_missing'))
             return
         self.bundle_edit.setText(os.fspath(path))
+        # The same path can become valid without emitting textChanged.
+        self.model_label.setText(tr('ocr_model_configured'))
         super().accept()
 
 
@@ -391,13 +393,11 @@ class HandwritingOCRProgressDialog(QDialog):
     """Modeless progress/cancel UI; never forcibly terminates native inference."""
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setWindowTitle("离线手写识别")
+        self.setWindowTitle(tr('ocr_progress_title'))
         layout = QVBoxLayout(self)
-        message = QLabel("正在校验本地模型并识别选中笔迹，不联网。\n"
-                         "取消后不会插入迟到结果；原笔迹保留。\n"
-                         "底层 CPU 推理可能需要完成当前调用才能退出。", self)
+        message = QLabel(tr('ocr_progress_hint'), self)
         message.setWordWrap(True)
         layout.addWidget(message)
-        self.cancel_button = QPushButton("取消识别", self)
+        self.cancel_button = QPushButton(tr('ocr_cancel'), self)
         self.cancel_button.clicked.connect(self.reject)
         layout.addWidget(self.cancel_button)

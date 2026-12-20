@@ -266,8 +266,27 @@ class ChapterDriver:
         temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), encoding='utf-8')
         temporary.replace(self.output/'report.json')
 
+    def record_error(self, error):
+        # Keep the input/handler failure when a later watchdog or exit signal fires.
+        if self.dialog_error is None:
+            self.dialog_error = error
+
+    def fail_dialog(self, error, dialog=None):
+        from PyQt6 import sip
+        from PyQt6.QtWidgets import QApplication
+        self.record_error(error)
+        try:
+            self.h.mouse.release_all()
+        finally:
+            # QMenu.exec uses a popup loop, not activeModalWidget. Closing here
+            # is failed-run cleanup only and never counts as a lesson operation.
+            windows = [dialog, QApplication.activePopupWidget(), QApplication.activeModalWidget()]
+            for window in dict.fromkeys(w for w in windows if w is not None):
+                if not sip.isdeleted(window) and window.isVisible():
+                    window.close()
+
     def service_dialogs(self):
-        if self.dialog_busy or self.closed: return
+        if self.dialog_busy or self.closed or self.dialog_error is not None: return
         from PyQt6.QtWidgets import QApplication, QMessageBox
         self.dialog_busy = True
         try:
@@ -287,41 +306,205 @@ class ChapterDriver:
                 self.h.capture(f'notice-{len(self.state["notices"]):03}.png', box)
                 self.h.mouse.click(button)
         except Exception as exc:
-            self.dialog_error = exc
-            self.h.mouse.release_all()
-            # Teardown only: dismiss a stuck modal so the outer finally runs.
-            modal = QApplication.activeModalWidget()
-            if modal is not None: modal.close()
+            self.fail_dialog(exc)
         finally:
             self.dialog_busy = False
 
     @contextmanager
-    def dialog(self, kind, responder, *, required=True):
+    def dialog(self, kind, responder, *, required=True, ready=None):
+        from PyQt6.QtCore import QTimer
         from PyQt6.QtWidgets import QApplication
         seen = []
+        pending, active = False, True
+        timeout = min(8., self.timeout)
+        deadline = time.monotonic() + timeout
         old = self.dialog_handler
+        def respond(widget):
+            nonlocal pending
+            if not active or self.closed: return
+            try:
+                if self.dialog_error is not None: raise self.dialog_error
+                self.h.capture(f'dialog-{len(self.rows):03}-{kind.__name__}.png', widget)
+                responder(widget)
+                seen.append(True)
+            except Exception as exc:
+                self.fail_dialog(exc, widget)
+            finally:
+                pending = False
         def poll():
-            if seen: return
+            nonlocal pending
+            if pending or not active: return
+            if seen:
+                # A completed picker must still service the later unsaved question.
+                if old is not None: old()
+                return
+            if required and time.monotonic() >= deadline:
+                raise TimeoutError(f'native {kind.__name__} did not become ready')
             dialogs = [w for w in QApplication.topLevelWidgets() if isinstance(w, kind) and w.isVisible()]
-            if not dialogs: return
+            if not dialogs:
+                # A save/discard question can precede the requested file picker.
+                if old is not None: old()
+                return
             if len(dialogs) != 1: raise AssertionError(f'ambiguous {kind.__name__}: {len(dialogs)}')
-            seen.append(True)
-            self.h.capture(f'dialog-{len(self.rows):03}-{kind.__name__}.png', dialogs[0])
-            responder(dialogs[0])
+            if ready is not None and not ready(dialogs[0]): return
+            pending = True
+            # Native clicks pump Qt and can enter another exec loop. Return from
+            # the service timer first so the next dialog can still be serviced.
+            QTimer.singleShot(0, lambda widget=dialogs[0]: respond(widget))
         self.dialog_handler = poll
         try:
             yield seen
-            if required: self.until(lambda: bool(seen), description=f'native {kind.__name__}')
+            if self.dialog_error: raise self.dialog_error
+            if required: self.until(lambda: bool(seen), timeout=timeout, description=f'native {kind.__name__}')
             if self.dialog_error: raise self.dialog_error
         finally:
+            active = False  # Queued callbacks must never send input after this scope.
             self.dialog_handler = old
+
+    def observe_qt_file_chooser(self, box, editor, stage):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication
+        class GUITHREADINFO(ctypes.Structure):
+            _fields_ = [('cbSize', wintypes.DWORD), ('flags', wintypes.DWORD),
+                        ('hwndActive', wintypes.HWND), ('hwndFocus', wintypes.HWND),
+                        ('hwndCapture', wintypes.HWND), ('hwndMenuOwner', wintypes.HWND),
+                        ('hwndMoveSize', wintypes.HWND), ('hwndCaret', wintypes.HWND),
+                        ('rcCaret', wintypes.RECT)]
+        user = self.h.mouse.user32
+        expected = int(box.winId())
+        focus = QApplication.focusWidget()
+        row = {'kind': 'file_chooser_state', 'time': time.monotonic(), 'stage': stage,
+               'expected_hwnd': expected,
+               'foreground_hwnd': int(user.GetForegroundWindow() or 0),
+               'qt_focus_is_editor': focus is editor, 'editor_has_focus': editor.hasFocus(),
+               'focus_class': type(focus).__name__ if focus is not None else None,
+               'focus_object': focus.objectName() if focus is not None else None,
+               'editor_text': editor.text(), 'editor_selected_text': editor.selectedText(),
+               'editor_enabled': editor.isEnabled(), 'editor_read_only': editor.isReadOnly(),
+               'dialog_enabled': box.isEnabled(), 'dialog_active': box.isActiveWindow(),
+               'qt_window_flags': int(box.windowFlags()),
+               'qt_noactivate': bool(box.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus),
+               'qt_show_without_activating': box.testAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)}
+        user.GetGUIThreadInfo.argtypes = [wintypes.DWORD, ctypes.POINTER(GUITHREADINFO)]
+        user.GetGUIThreadInfo.restype = wintypes.BOOL
+        user.GetKeyboardLayout.argtypes = [wintypes.DWORD]
+        user.GetKeyboardLayout.restype = ctypes.c_void_p
+        pid = wintypes.DWORD()
+        thread = user.GetWindowThreadProcessId(expected, ctypes.byref(pid))
+        info = GUITHREADINFO(); info.cbSize = ctypes.sizeof(info)
+        ok = bool(thread and user.GetGUIThreadInfo(thread, ctypes.byref(info)))
+        native_focus = int(info.hwndFocus or 0) if ok else 0
+        focus_pid = wintypes.DWORD()
+        if native_focus: user.GetWindowThreadProcessId(native_focus, ctypes.byref(focus_pid))
+        name = ctypes.create_unicode_buffer(256)
+        if native_focus: user.GetClassNameW(native_focus, name, len(name))
+        get_long = user.GetWindowLongPtrW if ctypes.sizeof(ctypes.c_void_p) == 8 else user.GetWindowLongW
+        get_long.argtypes = [wintypes.HWND, ctypes.c_int]
+        get_long.restype = ctypes.c_ssize_t
+        ex_style = int(get_long(expected, -20))
+        style = int(get_long(expected, -16))
+        row.update(native_gui_ok=ok, native_thread=int(thread or 0),
+                   native_active_hwnd=int(info.hwndActive or 0) if ok else 0,
+                   native_focus_hwnd=native_focus, native_focus_class=name.value,
+                   native_focus_pid=int(focus_pid.value),
+                   native_focus_root=int(user.GetAncestor(native_focus, 2) or 0) if native_focus else 0,
+                   native_expected_root=int(user.GetAncestor(expected, 2) or 0),
+                   native_noactivate=bool(ex_style & 0x08000000),
+                   native_disabled=bool(style & 0x08000000),
+                   native_keyboard_layout=int(user.GetKeyboardLayout(thread) or 0))
+        host = getattr(self, 'host', None)
+        presenter = getattr(host, 'presenter', None)
+        barrier = getattr(presenter, 'barrier', None)
+        row.update(dialog_depth=getattr(presenter, '_dialog_depth', None),
+                   barrier_installed=getattr(barrier, 'installed', None),
+                   barrier_suspensions=getattr(barrier, '_suspensions', None))
+        self.inputs.append(row)
+        return row
+
+    def require_qt_file_focus(self, mouse, state):
+        self.h.require('native filename editor editable', state['editor_enabled']
+                       and not state['editor_read_only'] and state['dialog_enabled']
+                       and not state['qt_noactivate'] and not state['native_noactivate']
+                       and not state['native_disabled'], state)
+        self.h.require('native filename editor focus', state['qt_focus_is_editor']
+                       and state['editor_has_focus'], state)
+        mouse.foreground(expected=state['expected_hwnd'])
+        self.h.require('native filename HWND focus', state['native_gui_ok']
+                       and bool(state['native_focus_hwnd'])
+                       and state['native_focus_pid'] == os.getpid()
+                       and bool(state['native_expected_root'])
+                       and state['native_focus_root'] == state['native_expected_root'], state)
+
+    def answer_qt_file_chooser(self, box, path, *, use_default=False):
+        from PyQt6.QtWidgets import QLineEdit
+        editor = box.findChild(QLineEdit, 'fileNameEdit')
+        self.h.require('visible filename editor', editor is not None and editor.isVisible())
+        mouse = self.h.mouse
+        mouse.click(editor)
+        state = self.observe_qt_file_chooser(box, editor, 'after_click')
+        self.require_qt_file_focus(mouse, state)
+        hwnd = state['expected_hwnd']
+        if use_default:
+            mouse.chord(0x0D, expected=hwnd)
+            return
+        from PyQt6 import sip
+        from PyQt6.QtCore import QTimer
+        done, stop = threading.Event(), threading.Event()
+        errors = []
+        deadline = time.monotonic() + min(8., self.timeout)
+        def type_filename():
+            try:
+                mouse.chord(0x11, 0x41, expected=hwnd)
+                for character in str(path):
+                    if stop.is_set(): return
+                    mouse.text(character, expected=hwnd)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                done.set()
+        def finish():
+            if self.closed or sip.isdeleted(box) or not box.isVisible():
+                stop.set()
+                return
+            try:
+                if errors: raise errors[0]
+                if self.dialog_error is not None: raise self.dialog_error
+                if time.monotonic() >= deadline:
+                    state = self.observe_qt_file_chooser(box, editor, 'typing_timeout')
+                    raise TimeoutError(f'native filename delivery timed out: {state}')
+                if not done.is_set() or editor.text() != str(path):
+                    QTimer.singleShot(10, finish)
+                    return
+                state = self.observe_qt_file_chooser(box, editor, 'after_text')
+                self.require_qt_file_focus(mouse, state)
+                self.h.require('native filename entered', editor.text() == str(path), state)
+                mouse.chord(0x0D, expected=hwnd)
+            except Exception as exc:
+                stop.set()
+                self.fail_dialog(exc, box)
+        # QFileDialog can defer native input while its timer responder is on the
+        # UI stack. Return to that loop; only the bounded worker sends keys.
+        worker = threading.Thread(target=type_filename, name='qt-filename-native-input', daemon=True)
+        mouse.workers.append(worker)
+        worker.start()
+        QTimer.singleShot(10, finish)
 
     def file_action(self, button, path, *, use_default=False):
         paths = self.host.request.paths
         # A chooser can never type an ordinary user-data or exports destination.
-        if not Path(path).resolve().is_relative_to(paths.runtime_root):
+        path = Path(path).resolve()
+        if not path.is_relative_to(paths.runtime_root):
             raise ValueError('chooser path outside this private chapter')
-        with self.h.mouse.file_chooser(path, use_default=use_default): self.h.mouse.click(button)
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtWidgets import QApplication, QFileDialog
+        if (button is self.panel.btn_import_media
+                or QApplication.testAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs)):
+            # Lifecycle also forces project pickers into the managed QWidget stack.
+            with self.dialog(QFileDialog, lambda box: self.answer_qt_file_chooser(
+                    box, path, use_default=use_default)):
+                self.h.mouse.click(button)
+        else:
+            with self.h.mouse.file_chooser(path, use_default=use_default): self.h.mouse.click(button)
         self.pump(150)
 
     def message_choice(self, choice, *, required=True):
@@ -565,8 +748,8 @@ class ChapterDriver:
             expression = 'sin(30)+√16' if name == 'expression' else 'Ans×2'
             edit = self.target()
             self.h.mouse.click(edit)
-            self.h.mouse.chord(0x11, 0x41, expected=edit.window())
-            self.h.mouse.text(expression, expected=edit.window())
+            self.h.mouse.chord(0x11, 0x41, expected=int(edit.window().winId()))
+            self.h.mouse.text(expression, expected=int(edit.window().winId()))
             self.pump(100)
             self.h.require('scientific native expression', edit.text() == expression)
             self.h.require('scientific preview', widget.preview_label.text() ==
@@ -672,7 +855,7 @@ class ChapterDriver:
                 'diamond':((100,250),(360,250),(240,340)), 'angle':((240,240),(100,240),(240,360)),
                 'circle':((240,240),(340,240)), 'ellipse':((100,160),(360,340))}.get(kind)
             if points:
-                for point in points: self.click_canvas(*point)
+                for point in self.free_document_path(points): self.click_canvas(*point)
             else: self.drag_canvas(QPointF(100,160),QPointF(360,340))
         elif name == 'recognize_line':
             started = time.monotonic()
@@ -688,15 +871,37 @@ class ChapterDriver:
             target_id = clause.equals.get('snap_target_id')
             shape = next(s for s in self.canvas.shape_items if str(s['id']) == target_id)
             endpoint = shape['points'][clause.equals['snap_target_endpoint']]
-            self.click_canvas(240,340)
+            start, = self.free_document_path([(240, 340)])
+            self.click_canvas(*start)
             self.click_canvas(endpoint.x()+3,endpoint.y()-3)
         elif name in ('midpoint','perp_bisector'):
             shape = self.canvas.single_flat_shape(); label = dict(self.canvas.shape_op_list(shape))[name]
+            blocked = []
+            def action_point(menu):
+                actions = [a for a in menu.actions() if a.text() == label]
+                self.h.require('unique enabled geometry menu action', len(actions) == 1
+                               and actions[0].isEnabled() and actions[0].isVisible(), label)
+                rect = menu.actionGeometry(actions[0])
+                self.h.require('geometry menu action has visible bounds', not rect.isEmpty()
+                               and menu.rect().contains(rect.center()), label)
+                return menu.mapToGlobal(rect.center())
+            def ready(menu):
+                if QApplication.activePopupWidget() is not menu: return False
+                try:
+                    self.h.mouse.hit(menu, action_point(menu))
+                except RuntimeError as exc:
+                    # Popup rollout/stacking can precede its native hit region.
+                    # Only poll geometry; a persistent obstruction still fails.
+                    detail = str(exc)
+                    if not blocked or blocked[-1] != detail:
+                        blocked.append(detail)
+                        self.inputs.append({'kind': 'menu_not_ready', 'operation': name, 'error': detail})
+                    return False
+                return True
             def pick(menu):
-                action = next(a for a in menu.actions() if a.text() == label)
-                point = menu.mapToGlobal(menu.actionGeometry(action).center())
+                point = action_point(menu)
                 self.h.mouse.hit(menu,point); self.h.mouse.click_point(point)
-            with self.dialog(QMenu,pick): self.click_target()
+            with self.dialog(QMenu,pick,ready=ready): self.click_target()
         else: self.click_target()
 
     def execute_pages(self, chapter, name):
@@ -711,7 +916,8 @@ class ChapterDriver:
             before = content_history()
             if name == 'pan': self.drag_canvas(QPointF(430,310),QPointF(510,365))
             elif name in ('zoom_in','zoom_out'):
-                self.h.mouse.wheel(c,1 if name == 'zoom_in' else -1)
+                anchor, = self.free_document_path([(410, 280)])
+                self.h.mouse.wheel(c, 1 if name == 'zoom_in' else -1, point=self.point(*anchor))
             elif name == 'ink': self.stroke()
             else: self.click_target()
             if name != 'ink':
@@ -794,7 +1000,8 @@ class ChapterDriver:
         elif action == 'text': self.execute_text(chapter,name)
         elif action == 'files': self.execute_files(chapter,name)
         elif action == 'media': self.execute_media(chapter,name)
-        elif action == 'export': self.execute_export(chapter,name)
+        elif action == 'export' or (chapter == 'c01.finish' and self.host.presenter.active_target_id == 'export.png'):
+            self.execute_export(chapter,name)
         elif action == 'measure': self.execute_measure(chapter,name)
         elif action == 'toolbox': self.execute_toolbox(chapter,name)
         elif action == 'interface': self.execute_interface(chapter,name)
@@ -856,8 +1063,10 @@ def install_qt_input_observer(driver):
     from PyQt6.QtWidgets import QApplication
     class Observer(QObject):
         def eventFilter(self, receiver, event):
-            if driver.closed or event.type() not in (QEvent.Type.MouseButtonPress,
-                    QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick):
+            keyboard = event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease,
+                                        QEvent.Type.ShortcutOverride, QEvent.Type.InputMethod)
+            if driver.closed or (not keyboard and event.type() not in (QEvent.Type.MouseButtonPress,
+                    QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick)):
                 return False
             try:
                 target_id = driver.host.presenter.active_target_id
@@ -869,6 +1078,18 @@ def install_qt_input_observer(driver):
                     return {'class': type(widget).__name__, 'object_name': widget.objectName(),
                             'text': text() if callable(text) else None,
                             'teaching_symbol': widget.property('teaching_symbol')}
+                if keyboard:
+                    row = {'kind': 'qt_keyboard_observed', 'time': time.monotonic(),
+                           'event': event.type().name, 'receiver': describe(receiver),
+                           'focus': describe(focus), 'step': driver.engine.current_step_id,
+                           'sequence': driver.engine.sequence_index}
+                    if event.type() == QEvent.Type.InputMethod:
+                        row.update(commit=event.commitString(), preedit=event.preeditString())
+                    else:
+                        row.update(key=event.key(), text=event.text(),
+                                   modifiers=event.modifiers().value, spontaneous=event.spontaneous())
+                    driver.inputs.append(row)
+                    return False
                 driver.inputs.append({'kind': 'qt_mouse_observed', 'time': time.monotonic(),
                     'event': event.type().name, 'receiver': describe(receiver),
                     'is_current_target': receiver is target, 'target': target_id,
@@ -1032,6 +1253,22 @@ def restore_worker_inputs(mouse, journal):
                 or any(worker.is_alive() for worker in mouse.workers))
 
 
+def dispose_worker_windows(host, backdrop):
+    """Match the official practice teardown while Python/Qt are still alive."""
+    from PyQt6 import sip
+    from PyQt6.QtCore import QCoreApplication, QEvent
+    try:
+        if host is not None:
+            host.dispose()
+    finally:
+        # The native acceptance backdrop is outside the teaching host's owned
+        # window set. Flush only its DeferredDelete, not arbitrary UI callbacks.
+        if not sip.isdeleted(backdrop):
+            backdrop.hide()
+            backdrop.deleteLater()
+            QCoreApplication.sendPostedEvents(backdrop, QEvent.Type.DeferredDelete)
+
+
 def local_host_bridge(host):
     """Initial app composition only. Native buttons invoke the real host routes.
 
@@ -1104,8 +1341,8 @@ def worker(args):
             host=ApplicationTeachingHost(main,request,on_progress=lambda *event: progress.append(event))
             local_host_bridge(host)
             driver=ChapterDriver(host,h,output,args.step_timeout); driver.progress=progress
-            host.failed.connect(lambda detail: setattr(driver,'dialog_error',RuntimeError(str(detail))))
-            host.exit_requested.connect(lambda: setattr(driver,'dialog_error',RuntimeError('practice exited early')))
+            host.failed.connect(lambda detail: driver.record_error(RuntimeError(str(detail))))
+            host.exit_requested.connect(lambda: driver.record_error(RuntimeError('practice exited early')))
             context.activate()
             backdrop.show()
             host.activate()
@@ -1123,12 +1360,11 @@ def worker(args):
                         result=1; driver.dialog_error=RuntimeError(f'native cleanup incomplete: {h.mouse.errors}')
                     app.quit()
             def cancel():
-                driver.dialog_error=TimeoutError('chapter deadline')
+                driver.record_error(TimeoutError('chapter deadline'))
                 h.mouse.cancelled.set()
             def deadline():
                 cancel()
-                modal=QApplication.activeModalWidget()
-                if modal is not None: modal.close()  # cleanup, never a passed action
+                driver.fail_dialog(driver.dialog_error)
                 app.quit()
             # OLE/common dialogs can starve Qt timers; native workers must still
             # see cancellation before the supervisor's bounded hard timeout.
@@ -1144,12 +1380,13 @@ def worker(args):
             if h is not None and not restore_worker_inputs(h.mouse, driver.input_journal if driver else None):
                 result=1
                 if driver is not None: driver.dialog_error=RuntimeError(f'native cleanup incomplete: {h.mouse.errors}')
-            if host is not None:
-                try: host.close()
-                except Exception as exc:
-                    result=1
-                    if driver is not None: driver.dialog_error=RuntimeError(f'host cleanup failed: {exc}')
-            backdrop.hide()
+            try:
+                dispose_worker_windows(host, backdrop)
+            except Exception as exc:
+                result=1
+                print(traceback.format_exc(), file=sys.stderr, flush=True)
+                if driver is not None:
+                    driver.record_error(RuntimeError(f'native widget cleanup failed: {exc}'))
             for handler in list(main.LOGGER.handlers):
                 handler.flush(); handler.close(); main.LOGGER.removeHandler(handler)
             if driver is not None and result:

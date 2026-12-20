@@ -3,7 +3,7 @@
 """Show and hide an on-screen keyboard, so the text box can be filled without hardware keys.
 
 Why use an OS keyboard rather than drawing our own alphanumeric pad: TabTip
-already carries every IME, all 8 UI languages, handwriting recognition and emoji.
+already provides OS input methods, handwriting recognition and emoji.
 Re-implementing that would be strictly worse. We only add the part it lacks --
 maths and Greek symbols -- in our own panel above it.
 

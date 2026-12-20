@@ -70,8 +70,8 @@ def test_choice_signal_can_synchronously_close_dialog_without_duplicate_decision
     assert len(decisions) == 1 and decisions[0] == ['accepted']
 
 
-@pytest.mark.parametrize('language', ['zh', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja'])
-def test_all_eight_languages_render_actual_fixed_strings_without_markup(qt_app, language):
+@pytest.mark.parametrize('language', ("zh", "zh_TW", "en"))
+def test_all_supported_languages_render_actual_fixed_strings_without_markup(qt_app, language):
     value = make_dialog(language)
     value.resize(480, 280)
     value.show()

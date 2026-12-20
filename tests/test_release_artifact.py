@@ -135,6 +135,24 @@ class ReleaseArtifactTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'non-CI prerelease'):
                     artifact.validate_release_zip(self.zip, version, beta_release=True)
 
+    def test_document_camera_payload_required_from_beta2_only(self):
+        plugin = '_internal/PyQt6/Qt6/plugins/multimedia/ffmpegmediaplugin.dll'
+        with mock.patch.object(artifact, '_release_teaching', return_value={}):
+            for version in ('6.5.0-beta.1', '6.5.0-beta.2'):
+                self.write_zip(version=version)
+                with zipfile.ZipFile(self.zip) as stream:
+                    manifest = json.loads(stream.read('RELEASE-MANIFEST.json').decode('utf-8-sig'))
+                extras = {name: b'runtime' for name in artifact.media_runtime_files(version)}
+                extras['RELEASE-MANIFEST.json'] = json.dumps(dict(manifest, ci_validation_only=True))
+                self.write_zip(version=version, extras=extras, omit=[plugin, *artifact.TRADITIONAL_CHINESE_FILES] if version.endswith('.1') else [plugin])
+                if version.endswith('.1'):
+                    self.assertEqual(artifact.validate_release_zip(self.zip, version, preview=True)['version'], version)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'missing required file:.*ffmpegmediaplugin'):
+                        artifact.validate_release_zip(self.zip, version, preview=True)
+                    self.write_zip(version=version, extras=extras)
+                    self.assertEqual(artifact.validate_release_zip(self.zip, version, preview=True)['version'], version)
+
     def test_old_version_rejected_even_with_current_filename(self):
         self.write_zip(version='6.0.0-beta.8')
         with self.assertRaisesRegex(ValueError, 'version'):
@@ -164,7 +182,7 @@ class ReleaseArtifactTests(unittest.TestCase):
                     artifact.validate_release_zip(self.zip, self.version)
 
     def test_all_required_dependencies_must_exist_and_not_be_empty(self):
-        for name in artifact.REQUIRED_FILES + ('_internal/python311.dll',):
+        for name in artifact.required_files(self.version) + ('_internal/python311.dll',):
             if name in ('MyScreenDraw.exe', 'RELEASE-MANIFEST.json'):
                 continue
             with self.subTest(name=name):

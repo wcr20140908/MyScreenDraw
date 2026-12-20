@@ -22,9 +22,9 @@ def test_c09_copy_catalog_and_synthetic_offline_assets_are_complete():
     course = catalog.course_by_id('c09')
     assert [chapter.id for chapter in course.chapters] == ['c09.image', 'c09.pdf_pages']
     assert [len(chapter.steps) for chapter in course.chapters] == [6, 7]
-    assert len(MEDIA_COPY) == 29 and sum(len(values) for values in MEDIA_COPY.values()) == 232
+    assert len(MEDIA_COPY) == 29 and sum(len(values) for values in MEDIA_COPY.values()) == 58
     for key, values in MEDIA_COPY.items():
-        assert len(values) == 8
+        assert len(values) == 2
         for language, value in zip(i18n._LANGS, values):
             assert i18n.TEXT[language][key] == value and value.strip()
             assert not any(field is not None for _, field, _, _ in Formatter().parse(value))
@@ -43,7 +43,7 @@ def test_c09_copy_catalog_and_synthetic_offline_assets_are_complete():
         for language, value in zip(i18n._LANGS, MEDIA_COPY[key]):
             assert i18n.TEXT[language]['teaching_next'] in value
     for key in ('teaching_c09_image_import_image_body', 'teaching_c09_pdf_pages_import_pdf_body'):
-        assert i18n.TEXT['ja']['import_media'] in MEDIA_COPY[key][7]
+        assert i18n.TEXT['en']['import_media'] in MEDIA_COPY[key][1]
 
 
 @pytest.mark.parametrize('writing_host', ['c09.image'], indirect=True)

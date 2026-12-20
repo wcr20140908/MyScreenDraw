@@ -1,6 +1,6 @@
 # 架构与维护边界
 
-本文描述 **2026-11-28 的 6.4.0 正式版源码**，`version.py` 为 6.4.0。正式发行包、签名与双平台下载验证见[发布记录](release-publication-6.4.0-2026-11-28.md)。
+本文描述 **6.5.0-beta.2** 源码与维护职责。当前界面提供简体中文、繁体中文和英文；包、签名及双平台验证见[Beta 2 发布记录](beta2-publication-2026-12-20.md)。最新正式版为 **6.4.0**，其历史发行见[6.4.0 发布记录](release-publication-6.4.0-2026-11-28.md)。
 
 MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 PyInstaller onedir。项目采用单一业务上下文：批注、白板、课堂工具、教学与更新都属于同一应用，不拆成网络服务，也没有远程形状识别模型。
 
@@ -30,7 +30,7 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 | `display_utils.py` | 屏幕、DPI、校准和测量数学 |
 | `eps_export.py`、`export_pipeline.py` | 导出序列化和逐页导出流程 |
 | `calculator.py`、`calculator_panel.py` | AST 白名单计算和课堂计算器 UI |
-| `i18n.py`、`ui_icons.py` | 八语言文案和程序生成图标 |
+| `i18n.py`、`ui_icons.py` | 三语文案装配和程序生成图标 |
 | `update_sources.py` | GitHub/GitCode API、官方附件 URL 和来源约束 |
 | `update_notes.py`、`update_indicator.py` | 本地更新说明历史和设置按钮提示 |
 | `release_artifact.py`、`sign_update.py` | 源码/包收据和 Ed25519 更新描述文件 |
@@ -38,6 +38,18 @@ MyScreenDraw 是 Windows x64 桌面应用，使用 Python、PyQt6、Win32 和 Py
 | `version.py` | 应用版本唯一来源；构建资源与发布门禁必须同步 |
 
 `main.py` 仍包含大量耦合的课堂交互。维护策略是一次提取一个可测试职责，而不是同时重写画布、生命周期和窗口层级。
+
+## 6.5.0 Beta 2 模块
+
+| 模块 | 当前职责 |
+| --- | --- |
+| `image_annotation.py`、`media_workspace.py` | 普通批注画布的图片页身份、共同变换、白板往返、清屏/撤销和项目持久化 |
+| `media_sources.py`、`media_copy.py` | 展台设备、显式采集与冻结、无画面超时及三语状态 |
+| `toolbar_placement.py` | LOGO 与工具栏整体自动贴边和安全位置 |
+| `ink_stroke.py`、`stroke_cache.py` | 笔尖轮廓、活动笔迹和密集板书缓存、局部擦除 |
+| `localization_copy.py`、`localization_ocr_copy.py` | 当前三语的运行提示、档案字段、背景入口及定向文案 |
+
+图片页与普通白板分别保存内容、视图和撤销记录；实时展台与 PPT 使用同一画布，交接前先提交活动输入并释放原模式。三语基础词典保持简中/英文两元组，繁中使用转换与明确覆盖。
 
 ## 6.4.0 新增与拆分模块
 
@@ -128,7 +140,7 @@ v6.3.0 起，客户端先验证内置公钥签名的更新描述文件，再校�
 
 ## 构建、CI 与发布边界
 
-`MyScreenDraw.spec` 生成 PyInstaller onedir。稳定版构建包含许可证、八语言 Qt 资源、教学资源和运行依赖；用户数据、测试证据、截图、日志和凭据不得进入包。
+`MyScreenDraw.spec` 生成 PyInstaller onedir。当前构建包含许可证、三语 Qt 翻译、繁中字典与许可、教学资源及媒体运行依赖；用户数据、测试证据、截图、日志和凭据不得进入包。
 
 `build.ps1` 的发布式流程包括源码快照、完整离屏回归、PyInstaller、构建目录/解压目录 `--smoke-ui`、包清单和收据。它会重建 `build/` 与 `dist/`，不是普通只读测试。
 

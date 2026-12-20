@@ -314,7 +314,10 @@ def test_high_dpi_keeps_foreground_sharp_and_background_at_logical_resolution(dp
     layer.paint(painter, QRectF(window.rect()))
     painter.fillRect(30, 20, 20, 10, QColor('#ff2468'))
     painter.end()
-    assert layer._rendered.size() == window.size()
+    assert layer._blurred.size() == window.size()
+    assert layer._refracted.size() == window.size()
+    assert layer._rendered.size() == output.size()
+    assert layer._rendered.devicePixelRatio() == dpr
     assert output.pixelColor(round(40*dpr), round(25*dpr)) == QColor('#ff2468')
     assert output.pixelColor(round(100*dpr), round(25*dpr)).alpha() == 255
     window.hide()

@@ -24,7 +24,7 @@ def test_qt_binary_source_must_match_installed_destination(tmp_path, monkeypatch
 import release_artifact as artifact
 
 
-def test_release_requires_exact_eight_qtbase_catalogs():
+def test_release_requires_exact_supported_qtbase_catalogs():
     names = {name.rsplit("/",1)[1].lower() for name in artifact.REQUIRED_FILES if "/translations/" in name}
     assert names == policy.SUPPORTED_QTBASE_TRANSLATIONS
 

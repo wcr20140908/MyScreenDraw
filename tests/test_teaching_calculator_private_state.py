@@ -44,7 +44,13 @@ def seed_parent_calculator(panel):
     drain(QApplication.instance())
     history_path = widget.history.path
     assert history_path.is_file() and not history_path.resolve().is_relative_to(ROOT)
-    config_path = panel.runtime_context.paths.config_file
+    # Normal parents retain the installed app/resource identity, but this
+    # offscreen fixture redirects actual persistence through main.CONFIG_FILE.
+    import main
+    config_path = Path(main.CONFIG_FILE)
+    assert not config_path.resolve().is_relative_to(ROOT), 'Calculator evidence must use isolated test data'
+    panel.save_settings()
+    assert config_path.is_file() and panel._last_settings_write[0] == str(config_path)
     return snapshot(panel), history_path, history_path.read_bytes(), config_path, config_path.read_bytes()
 
 

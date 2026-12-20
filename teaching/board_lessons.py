@@ -191,6 +191,9 @@ class DualPractice:
         self.board = board
         for side, student in board.workspace.panels.items():
             student.teaching_events = _SideEvents(self, side)
+            if side == 'left':
+                student._practice_history_controls = True
+                student.sync_icon_buttons()
         self._initial = self._snapshot()
 
     def allows_contact(self, side):

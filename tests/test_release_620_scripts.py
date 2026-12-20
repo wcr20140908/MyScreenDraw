@@ -47,7 +47,7 @@ def release_tree(tmp_path):
 
 def archive(root, *, extras=None, omit=(), version=VERSION):
     exe = fake_pe()
-    files = {name: b"synthetic dependency" for name in artifact.REQUIRED_FILES}
+    files = {name: b"synthetic dependency" for name in (*artifact.REQUIRED_FILES, *artifact.media_runtime_files(version))}
     files["MyScreenDraw.exe"] = exe
     files["_internal/python311.dll"] = b"synthetic runtime"
     files["RELEASE-MANIFEST.json"] = json.dumps({

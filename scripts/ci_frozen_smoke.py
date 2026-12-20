@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 import release_artifact as artifact
 from startup_preferences import LANGUAGE_NAMES
 SUPPORTED_QTBASE_TRANSLATIONS = frozenset(
-    f"qtbase_{'zh_cn' if language == 'zh' else language}.qm" for language in LANGUAGE_NAMES)
+    f"qtbase_{'zh_cn' if language == 'zh' else language.lower()}.qm" for language in LANGUAGE_NAMES)
 QT_REQUIRED = (
     "_internal/PyQt6/Qt6/plugins/platforms/qwindows.dll",
     "_internal/PyQt6/Qt6/plugins/platforms/qoffscreen.dll",
@@ -53,8 +53,9 @@ def create_archive(source, output, excludes=()):
 
 
 def required_payload():
-    translations = tuple("_internal/PyQt6/Qt6/translations/"+name.replace("zh_cn", "zh_CN") for name in sorted(SUPPORTED_QTBASE_TRANSLATIONS))
-    return tuple(dict.fromkeys(tuple(name for name in artifact.REQUIRED_FILES if name != "RELEASE-MANIFEST.json") + QT_REQUIRED + translations))
+    from version import VERSION
+    translations = tuple("_internal/PyQt6/Qt6/translations/"+name.replace("zh_cn", "zh_CN").replace("zh_tw", "zh_TW") for name in sorted(SUPPORTED_QTBASE_TRANSLATIONS))
+    return tuple(dict.fromkeys(tuple(name for name in artifact.REQUIRED_FILES if name != "RELEASE-MANIFEST.json") + artifact.media_runtime_files(VERSION) + QT_REQUIRED + translations))
 
 
 def validation_manifest(version, executable_hash):
@@ -89,7 +90,7 @@ def validate(directory, output, root=ROOT):
             raise ValueError("Missing required frozen component: " + name)
     catalogs = directory / "_internal/PyQt6/Qt6/translations"
     if {path.name.casefold() for path in catalogs.iterdir()} != SUPPORTED_QTBASE_TRANSLATIONS:
-        raise ValueError("Frozen Qt translations must be exactly the supported eight")
+        raise ValueError("Frozen Qt translations do not match the supported languages")
     artifact.check_package(directory, VERSION, root, preview=preview)
     executable = directory / "MyScreenDraw.exe"
     before = artifact.sha256(executable)

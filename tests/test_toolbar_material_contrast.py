@@ -53,7 +53,7 @@ def test_bright_or_dark_material_backdrop_keeps_normal_text_readable(kind, backg
     actual = layer.grab().toImage()
     for y in (25, 80, 135, 175):
         pixel = actual.pixelColor(40, y)
-        assert contrast_ratio(QColor(text).getRgb()[:3], pixel.getRgb()[:3]) >= 4.5
+        assert contrast_ratio(QColor(text).getRgb()[:3], pixel.getRgb()[:3]) >= 7.0
     window.hide()
 
 

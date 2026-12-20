@@ -10,6 +10,8 @@
 
 PyQt6>=6.6,<7
 pynput>=1.7,<2
+# Offline Simplified/Traditional Chinese conversion (bundled dictionary)
+zhconv>=1.4.3,<2
 
 # Ed25519 更新描述文件校验
 cryptography>=50,<51

@@ -11,7 +11,7 @@ from test_teaching_business_adapters import mouse
 from test_teaching_writing_courses import ROOT,writing_host,next_info,assert_step,finished
 
 
-def test_geometry_catalog_and_eight_language_copy_are_complete():
+def test_geometry_catalog_and_two_language_copy_are_complete():
     import main,i18n
     from teaching.geometry_copy import GEOMETRY_COPY
     catalog,_=application_catalog(main,ROOT)
@@ -20,7 +20,7 @@ def test_geometry_catalog_and_eight_language_copy_are_complete():
     assert [len(chapter.steps) for chapter in course.chapters]==[22,10,10,13]
     assert len(GEOMETRY_COPY)==115
     for key,values in GEOMETRY_COPY.items():
-        assert len(values)==8
+        assert len(values)==2
         for language,value in zip(i18n._LANGS,values):
             assert i18n.TEXT[language][key]==value and value.strip()
             assert not any(field is not None for _,field,_,_ in Formatter().parse(value))

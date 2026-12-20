@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from PyQt6.QtCore import QEvent, QPointF, QRectF, QSizeF, Qt
+from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, QSizeF, Qt
 from PyQt6.QtGui import QColor, QEventPoint, QInputDevice, QPointingDevice, QTabletEvent, QTouchEvent
 from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
@@ -40,8 +40,37 @@ def dual(rig):
     return owner, normal, window
 
 
-def test_both_sides_use_actual_normal_panels_and_complete_button_set(dual, rig):
+def test_dual_board_covers_display_including_reserved_taskbar_area(rig, monkeypatch):
+    owner, _ = rig.fresh()
+    display = QRect(-1600, 120, 1600, 900)
+    work_area = display.adjusted(0, 0, 0, -48)
+    screen = SimpleNamespace(geometry=lambda: display, availableGeometry=lambda: work_area)
+    monkeypatch.setattr(owner, 'target_screen', lambda: screen)
+    monkeypatch.setattr(owner, 'active_screen', lambda *widgets: screen)
+
+    assert owner.open_dual_board()
+    QApplication.processEvents()
+    window = owner.dual_board_window
+    assert window.geometry() == display
+    assert window.workspace.geometry() == window.rect()
+    for canvas in window.workspace.canvases.values():
+        bottom = canvas.mapToGlobal(QPoint(0, canvas.height() - 1)).y()
+        assert bottom == display.bottom()
+
+
+def test_dual_entry_is_a_compact_accessible_two_person_icon(dual):
+    owner, _, _ = dual
+    button = owner.rail_dual
+    assert button.text() == ""
+    assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+    assert not button.icon().isNull()
+    assert button.accessibleName()
+    assert button.toolTip() == button.accessibleName()
+
+
+def test_both_sides_use_actual_normal_panels_with_compact_board_controls(dual, rig):
     owner, normal, window = dual
+    allowed = {"mode", "pen", "eraser", "board_style", "whiteboard"}
     for side, panel in window.workspace.panels.items():
         assert isinstance(panel, rig.main.ControlPanel)
         assert isinstance(panel.canvas, rig.main.DrawingCanvas)
@@ -52,6 +81,7 @@ def test_both_sides_use_actual_normal_panels_and_complete_button_set(dual, rig):
             expected = tr("dual_exit") if key in ("close", "whiteboard") else button.text()
             assert panel.icon_buttons[key].text() == expected
             assert panel.icon_buttons[key].toolButtonStyle() == button.toolButtonStyle()
+        assert {key for key, button in panel.icon_buttons.items() if button.isVisible()} == allowed
         assert panel.toolbar_window.isVisible() and panel.logo_window.isVisible()
         assert panel.page_rail.isVisible()
         assert window.owns_widget(panel.menu_panel)
@@ -62,8 +92,7 @@ def test_both_sides_use_actual_normal_panels_and_complete_button_set(dual, rig):
     assert window.workspace.canvases["left"].pen_profiles is not window.workspace.canvases["right"].pen_profiles
 
 
-@pytest.mark.parametrize("key,submenu", [("pen", "annotate_sub"), ("eraser", "eraser_sub"),
-    ("shape", "shape_sub"), ("tools", "tools_sub"), ("folder", "file_sub")])
+@pytest.mark.parametrize("key,submenu", [("pen", "annotate_sub"), ("eraser", "eraser_sub")])
 def test_real_menus_open_and_stay_on_their_own_side(dual, key, submenu):
     _, _, window = dual
     for side, panel in window.workspace.panels.items():
@@ -87,9 +116,25 @@ def test_normal_controls_fit_each_half_at_common_window_sizes(dual, size):
         area = panel.workspace_geometry()
         for window_part in (panel.toolbar_window, panel.logo_window, panel.page_rail):
             assert area.contains(window_part.frameGeometry())
-        for key in ("pen", "shape", "tools", "folder"):
+        for key in ("pen", "eraser"):
             panel.icon_buttons[key].click()
             assert area.contains(panel.menu_panel.frameGeometry()), (size, key, area, panel.menu_panel.geometry())
+
+
+def test_landscape_controls_keep_outer_bottom_dock_after_window_resize(dual):
+    _, _, window = dual
+    for panel in window.workspace.panels.values():
+        panel.set_orientation("landscape")
+    for size in ((1024, 600), (1280, 720), (1920, 1080)):
+        window.resize(*size)
+        QApplication.processEvents()
+        for side, panel in window.workspace.panels.items():
+            area = panel.workspace_geometry()
+            group = panel.logo_window.frameGeometry().united(panel.toolbar_window.frameGeometry())
+            assert area.contains(group), (size, side, area, group)
+            assert group.bottom() == area.bottom(), (size, side, area, group)
+            edge = "left" if side == "left" else "right"
+            assert getattr(group, edge)() == getattr(area, edge)(), (size, side, area, group)
 
 
 def test_simultaneous_contacts_have_independent_tools_colors_and_undo(dual):

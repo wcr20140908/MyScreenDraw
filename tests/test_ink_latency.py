@@ -40,7 +40,14 @@ def test_ink_press_never_captures_the_whole_page(document,tool):
         send(canvas,QEvent.Type.MouseButtonPress,(100,110))
         assert capture.call_count==0
     assert canvas.pending_undo is None
-    assert canvas.all_segments==before
+    assert canvas.all_segments[:len(before)] == before
+    # The live pen stamps a dot immediately; no existing ink is copied or edited.
+    if tool == 'PEN' and canvas.speed_width_enabled:
+        dot, = canvas.all_segments[len(before):]
+        assert dot['line'].isNull() and dot['line'].p1() == QPointF(100, 110)
+        assert min(dot['ink']) > 0 and dot['id'] == canvas.current_stroke_id
+    else:
+        assert len(canvas.all_segments) == len(before)
     send(canvas,QEvent.Type.MouseButtonRelease,(100,110),down=False)
 
 

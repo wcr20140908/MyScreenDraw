@@ -48,6 +48,68 @@ def test_drag_move_burst_does_not_wait_for_capture_and_samples_final_position(ki
     assert source.call_count == calls
 
 
+
+def test_liquid_move_queues_latest_capture_and_uses_completion_without_timer_polling(monkeypatch):
+    from concurrent.futures import Future
+    from threading import Thread
+    from PyQt6.QtCore import QEvent, QSignalBlocker
+    import native_material_capture as worker
+
+    window = ToolbarWindow()
+    layer = attach_material(window)
+    layer.configure(kind='liquid', context='annotation')
+    monkeypatch.setattr(layer.native, 'enable', lambda: True)
+    jobs = []
+
+    def submit(*args):
+        future = Future()
+        future.set_running_or_notify_cancel()
+        jobs.append((QPoint(window.pos()), future))
+        return future
+
+    def finish_from_worker(future, frame):
+        thread = Thread(target=future.set_result, args=(frame,))
+        thread.start()
+        thread.join()
+        with QSignalBlocker(layer.timer):
+            QApplication.sendPostedEvents(layer, QEvent.Type.MetaCall.value)
+
+    monkeypatch.setattr(worker, 'submit_capture', submit)
+    blue = QImage(12, 12, QImage.Format.Format_RGB32)
+    blue.fill(QColor('blue'))
+    red = blue.copy()
+    red.fill(QColor('red'))
+    window.show()
+    layer.timer.start(10_000)
+    for x in range(100, 120):
+        window.move(x, 160)
+    assert not jobs
+    QApplication.processEvents()
+    assert len(jobs) == 1 and jobs[0][0] == window.pos()
+    finish_from_worker(jobs[0][1], blue)
+    assert layer.live and layer.backdrop == blue
+
+    window.move(120, 160)
+    QApplication.processEvents()
+    assert len(jobs) == 2
+    for x in range(121, 140):
+        window.move(x, 160)
+    QApplication.processEvents()
+    assert len(jobs) == 2
+    finish_from_worker(jobs[1][1], blue)
+    QApplication.processEvents()
+    assert len(jobs) == 3 and jobs[2][0] == QPoint(139, 160)
+    finish_from_worker(jobs[2][1], red)
+    assert layer.backdrop == red
+
+    window.move(140, 160)
+    QApplication.processEvents()
+    assert len(jobs) == 4
+    window.hide()
+    finish_from_worker(jobs[3][1], blue)
+    assert layer.backdrop.isNull() and not layer.timer.isActive()
+
+
 def test_pending_native_job_does_not_block_or_report_unavailable(monkeypatch):
     from concurrent.futures import Future
     from toolbar_materials import NativeBackdrop
@@ -219,7 +281,7 @@ def test_layer_never_paints_previous_surface_frame_while_replacement_is_pending(
         handle[0] = 456
         QApplication.sendEvent(window, QEvent(QEvent.Type.WinIdChange))
 
-    # A repaint may precede the next 16 ms async poll after a surface change.
+    # A repaint may precede capture completion after a surface change.
     output = QImage(window.size(), QImage.Format.Format_RGB32)
     painter = QPainter(output)
     layer.paint(painter, QRectF(window.rect()))

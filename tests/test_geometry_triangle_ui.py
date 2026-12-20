@@ -75,7 +75,7 @@ def test_dimension_change_clears_an_unavailable_triangle_subtype():
     assert lab.section_preview.isVisibleTo(lab)
 
 
-@pytest.mark.parametrize("language", ("zh", "en", "fr", "es", "de", "ru", "ko", "ja"))
+@pytest.mark.parametrize("language", ("zh", "zh_TW", "en"))
 def test_triangle_menu_and_explanation_are_translated_in_all_languages(language):
     import i18n
     previous = i18n.CURRENT
@@ -95,7 +95,7 @@ def test_triangle_menu_and_explanation_are_translated_in_all_languages(language)
         i18n.set_language(previous)
 
 
-@pytest.mark.parametrize("language", ("zh", "en", "fr", "es", "de", "ru", "ko", "ja"))
+@pytest.mark.parametrize("language", ("zh", "zh_TW", "en"))
 @pytest.mark.parametrize("size", ((1024, 600), (1120, 760)))
 def test_long_triangle_labels_do_not_push_the_sidebar_outside_its_scroll_area(rig, language, size):
     import i18n

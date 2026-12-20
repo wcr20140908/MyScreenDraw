@@ -86,7 +86,7 @@ def test_catalog_languages_and_real_waits():
     assert tuple(ch.id for ch in course.chapters[-2:]) == BOARD_CHAPTERS
     assert all(any(step.wait for step in ch.steps) for ch in course.chapters)
     for key, row in FEATURE_COPY.items():
-        assert len(row) == 8 and all(text.strip() for text in row)
+        assert len(row) == 2 and all(text.strip() for text in row)
         for lang, value in zip(i18n._LANGS, row):
             assert i18n.TEXT[lang][key] == value
 

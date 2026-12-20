@@ -138,6 +138,24 @@ def test_open_save_choice_requires_success(document, tmp_path, monkeypatch, save
     assert bool(canvas.all_segments) is (not saved)
 
 
+@pytest.mark.parametrize("save_again", [False, True])
+def test_reopen_current_project_reads_again_only_after_save(document, tmp_path, monkeypatch, save_again):
+    panel, canvas = document
+    path = str(tmp_path / "reopen.msd")
+    ink(canvas, "original")
+    assert panel.save_project(path)
+    read = Mock(wraps=main.read_json_maybe_gz)
+    monkeypatch.setattr(main, "read_json_maybe_gz", read)
+    if save_again:
+        ink(canvas, "added-before-reopen")
+        monkeypatch.setattr(QMessageBox, "exec", lambda box: int(QMessageBox.StandardButton.Save))
+
+    assert panel.open_project_from_path(path)
+    expected_ids = ["original", "added-before-reopen"] if save_again else ["original"]
+    assert [segment["id"] for segment in canvas.all_segments] == expected_ids
+    assert read.call_count == (2 if save_again else 1)
+
+
 def test_invalid_target_never_replaces_or_prompts(document, tmp_path, monkeypatch):
     panel, canvas = document
     ink(canvas, "unsaved")

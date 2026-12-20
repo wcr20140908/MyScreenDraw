@@ -52,7 +52,7 @@ def courses():
         encoding='utf-8'))) for key in ('c12', 'c13'))
 
 
-def test_resource_graphs_private_fixtures_and_all_eight_languages():
+def test_resource_graphs_private_fixtures_and_both_languages():
     import i18n
     catalog = courses()
     assert [(c.revision, c.compat_revision) for c in catalog] == [(3, 1), (1, 1)]
@@ -60,7 +60,7 @@ def test_resource_graphs_private_fixtures_and_all_eight_languages():
     assert [sum(len(ch.steps) for ch in c.chapters) for c in catalog] == [45, 27]
     assert len(TOOLBOX_COPY) == 46 and len(INTERFACE_COPY) == 29
     for key, row in (TOOLBOX_COPY | INTERFACE_COPY).items():
-        assert len(row) == 8 and all(isinstance(s, str) and s.strip() for s in row)
+        assert len(row) == 2 and all(isinstance(s, str) and s.strip() for s in row)
         from string import Formatter
         from teaching.interface_copy import INTERFACE_PALETTE_NAMES
         fields = {'palette_name'} if key in INTERFACE_PALETTE_NAMES else set()

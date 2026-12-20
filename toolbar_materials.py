@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+﻿# SPDX-License-Identifier: GPL-3.0-or-later
 """Background-only toolbar materials with bounded, context-specific sources.
 
 The layer never changes a parent's opacity or paints its children. Desktop
@@ -14,8 +14,9 @@ import os
 import sys
 from threading import Event
 from time import monotonic
+from weakref import ref
 
-from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QRegion
 from PyQt6.QtWidgets import (QApplication, QComboBox, QGraphicsBlurEffect, QGraphicsPixmapItem,
                             QGraphicsScene, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget)
@@ -163,7 +164,7 @@ class NativeBackdrop:
             api.SetWindowDisplayAffinity(self.handle, self.previous_affinity)
         self.handle, self.allowed, self.changed_affinity = None, False, False
 
-    def capture(self):
+    def capture(self, on_ready=None):
         if not self.enable():
             return QImage()
         window = self.window
@@ -197,6 +198,8 @@ class NativeBackdrop:
         self._capture_started = monotonic()
         self._capture_cancelled = Event()
         self._capture_future = submit_capture(self.handle, *size, self._capture_cancelled)
+        if on_ready is not None:
+            self._capture_future.add_done_callback(on_ready)
         return None
 
     def surface_signature(self):
@@ -245,10 +248,12 @@ def _contrast_tint_alpha(image, text, tint):
     ink = _luminance(text.getRgb()[:3])
     fill = tint.getRgb()[:3]
     darker = _luminance(fill) < ink
-    limit = (ink + .05) / 4.65 - .05 if darker else (ink + .05) * 4.65 - .05
+    # Preserve the 7:1 text target after rounding, up to the theme's own contrast.
+    background = _luminance(fill)
+    available = (max(ink, background) + .05) / (min(ink, background) + .05)
+    ratio = min(7.3, available)
+    limit = (ink + .05) / ratio - .05 if darker else (ink + .05) * ratio - .05
     readable = (lambda value: value <= limit) if darker else (lambda value: value >= limit)
-    if not readable(_luminance(fill)):
-        return 0
 
     # Only sample opaque material pixels; the rounded corners are not controls.
     sample = image.scaled(min(16, image.width()), min(64, image.height()))
@@ -310,22 +315,29 @@ def paint_material(painter, rect, *, kind, color, accent, alpha, radius, backdro
         base.setAlpha(255)
     surface.fillPath(path, base)
     gradient = QLinearGradient(local.topLeft(), local.bottomRight())
-    gradient.setColorAt(0, QColor(255, 255, 255, 12 if kind == "liquid" else 68 if kind == "mica" else 38))
+    if kind == "frost" and text_color is not None and text_color.lightness() > 127:
+        # A white highlight washes out dark boards once bright backgrounds
+        # are capped for text contrast. Shade the dark theme instead.
+        gradient.setColorAt(0, QColor(0, 0, 0, 24))
+    else:
+        gradient.setColorAt(0, QColor(255, 255, 255, 12 if kind == "liquid" else 68 if kind == "mica" else 38))
     gradient.setColorAt(.45, QColor(accent.red(), accent.green(), accent.blue(), 35 if kind == "mica" else 4 if kind == "liquid" else 8))
     gradient.setColorAt(1, QColor(0, 0, 0, 8 if kind == "liquid" else 24))
     surface.fillPath(path, gradient)
     if kind in ("frost", "mica"):
-        surface.setPen(QColor(255, 255, 255, 15))
         # Deterministic fine grain, with a strict cost bound on a tall toolbar.
+        surface.setPen(QPen(QColor(0, 0, 0, 9), 1.))
         for y in range(3, min(int(local.height()), 1600), 5):
             for x in range(3+(y*7)%5, min(int(local.width()), 1600), 7):
                 surface.drawPoint(QPoint(x, y))
     if kind == "liquid":
         paint_glints(surface, local, radius, pose)
-    else:
-        surface.setPen(QPen(QColor(255, 255, 255, 55), 1.))
-        surface.setBrush(Qt.BrushStyle.NoBrush)
-        surface.drawPath(path)
+    # Draw exactly one rounded outline in the material layer. The transparent
+    # host frame must not add a second rasterized border on top of it.
+    outline = QColor(255, 255, 255, 55)
+    surface.setPen(QPen(outline, 1.))
+    surface.setBrush(Qt.BrushStyle.NoBrush)
+    surface.drawPath(path)
     surface.end()
     if has_image and text_color is not None and text_color.isValid():
         protection = _contrast_tint_alpha(image, text_color, color)
@@ -404,6 +416,7 @@ class MaterialLayer(QWidget):
     """Child behind controls; whiteboard samples only its own canvas."""
 
     status_changed = pyqtSignal()
+    _native_frame_ready = pyqtSignal(object)
 
     def __init__(self, parent, *, provider=None):
         super().__init__(parent)
@@ -419,6 +432,19 @@ class MaterialLayer(QWidget):
         self.live, self._failed = False, False
         self.native = NativeBackdrop(parent.window())
         self.destroyed.connect(self.native.release)
+        self._capture_moved = False
+        self._native_frame_ready.connect(self._receive_native_frame, Qt.ConnectionType.QueuedConnection)
+        layer_ref = ref(self)
+
+        def notify_native_frame(future):
+            layer = layer_ref()
+            if layer is not None:
+                try:
+                    layer._native_frame_ready.emit(future)
+                except RuntimeError:
+                    pass  # The native QWidget may have been destroyed while capture was running.
+
+        self._notify_native_frame = notify_native_frame
         self.provider = provider
         self.canvas_source = None
         self._canvas_dirty = True
@@ -437,6 +463,7 @@ class MaterialLayer(QWidget):
         self._input = _MaterialInput(self)
         self.status = "idle"
         self.timer = QTimer(self)
+        self.timer.setTimerType(Qt.TimerType.PreciseTimer)
         self.timer.setInterval(80)  # 12.5 FPS, only the toolbar region
         self.timer.timeout.connect(self.refresh)
         parent.installEventFilter(self)
@@ -452,6 +479,7 @@ class MaterialLayer(QWidget):
         self._stop_motion()
         self.backdrop, self.live = QImage(), False
         self._backdrop_signature = None
+        self._capture_moved = False
         self._blur_key, self._blurred = None, QImage()
         self._lens_key, self._refracted = None, QImage()
         self._render_key, self._rendered = None, QImage()
@@ -514,7 +542,12 @@ class MaterialLayer(QWidget):
         local_board = self.context == "whiteboard" and self.canvas_source is not None
         wanted = (self.isVisible() and not self._failed and
                   (self.kind == "mica" or local_board or self.context in ("annotation", "ppt", "mouse")))
-        interval = 2000 if self.effective_kind == "mica" else 40 if self.effective_kind == "liquid" else 120
+        kind = self.effective_kind
+        if kind == "liquid" and self.native._capture_future is not None:
+            elapsed = monotonic() - self.native._capture_started
+            interval = max(1, math.ceil((self.native.CAPTURE_TIMEOUT - elapsed)*1000))
+        else:
+            interval = 2000 if kind == "mica" else 40 if kind == "liquid" else 120
         if self.timer.interval() != interval:
             self.timer.setInterval(interval)
         if wanted and not self.timer.isActive():
@@ -574,13 +607,31 @@ class MaterialLayer(QWidget):
                    canvas.content_revision, canvas.board_style)
             if key == self._canvas_key and not self._canvas_dirty:
                 return self._canvas_frame
-            image = canvas.grab(QRect(position, self.size())).toImage()
+            # QWidget.grab synchronously emits Paint on the source. Other
+            # layers sharing this canvas must not mistake a read for an edit.
+            canvas._sampling_material = True
+            try:
+                image = canvas.grab(QRect(position, self.size())).toImage()
+            finally:
+                canvas._sampling_material = False
             image.setDevicePixelRatio(1.)
             self._canvas_key, self._canvas_dirty = key, False
             self._canvas_frame = image.scaled(self.size(), Qt.AspectRatioMode.IgnoreAspectRatio,
                                              Qt.TransformationMode.SmoothTransformation)
             return self._canvas_frame
+        if self.effective_kind == "liquid":
+            pending = self.native._capture_future
+            image = self.native.capture(self._notify_native_frame)
+            if image is None and self.native._capture_future is not pending:
+                self._capture_moved = False
+            return image
         return self.native.capture()
+
+    @pyqtSlot(object)
+    def _receive_native_frame(self, future):
+        # A queued completion can arrive after release or after a newer capture has started.
+        if future is self.native._capture_future:
+            self.refresh()
 
     def refresh(self):
         if (not self.isVisible() or self._failed or
@@ -597,8 +648,11 @@ class MaterialLayer(QWidget):
         image = self._source_image()
         if (image is None and self.provider is None and self.kind != "mica"
                 and self.context != "whiteboard"):
-            # Poll a bounded background job; never block the Qt event loop on DWM.
-            self.timer.start(16)
+            if self.effective_kind == "liquid":
+                # The worker posts completion. Keep the timer armed for a stalled capture.
+                self._sync_timer()
+            else:
+                self.timer.start(16)
             return
         if image is None or image.isNull():
             self._failed, self.live = True, False
@@ -607,9 +661,12 @@ class MaterialLayer(QWidget):
                 LOGGER.warning("Toolbar material unavailable (%s)", self.native.failure_reason)
             self._sync_timer()
         else:
-            # A move may temporarily bring the next scheduled refresh forward.
-            # Restore the normal cadence after reading the newest position.
             self._sync_timer()
+            if self._capture_moved:
+                # A move during capture may be newer than the returned pixels.
+                # Even an unchanged frame must trigger the follow-up capture.
+                self._capture_moved = False
+                self.timer.start(0)
             if self.live and image == self.backdrop:
                 return
             # Own an implicitly shared value, not the provider's mutable wrapper.
@@ -622,8 +679,16 @@ class MaterialLayer(QWidget):
             self.parentWidget().update()
 
     def eventFilter(self, watched, event):
+        # SIP may still dispatch the native window's teardown events after
+        # cyclic GC has cleared this Python wrapper's instance attributes.
+        if not hasattr(self, 'canvas_source'):
+            return False
         if watched is self.canvas_source:
-            if event.type() in (QEvent.Type.Paint, QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
+            if event.type() == QEvent.Type.Paint:
+                if not self._canvas_dirty and not getattr(watched, '_sampling_material', False):
+                    position = watched.mapFromGlobal(self.parentWidget().mapToGlobal(QPoint()))
+                    self._canvas_dirty = event.region().intersects(QRect(position, self.size()))
+            elif event.type() in (QEvent.Type.Resize, QEvent.Type.Move, QEvent.Type.Show):
                 self._canvas_dirty = True
             return False
         if event.type() == QEvent.Type.Resize:
@@ -644,15 +709,19 @@ class MaterialLayer(QWidget):
             self.native.release()
             self._set_status("idle")
         elif event.type() == QEvent.Type.Move and self.isVisible() and self.timer.isActive():
-            # Move events are dispatched synchronously inside QWidget.move().
-            # Reading the desktop here blocks every pointer update (and both
-            # attached windows). Coalesce positions into the next bounded frame.
-            if self.kind != "mica" and self.timer.remainingTime() > 40:
+            if self.effective_kind == "liquid":
+                # Queue one refresh after the move burst. The worker can then
+                # sample the latest bounds without blocking QWidget.move().
+                if self.native._capture_future is not None:
+                    self._capture_moved = True
+                elif self.timer.interval() != 0:
+                    self.timer.start(0)
+                if self.live:
+                    delta = event.pos() - event.oldPos()
+                    self.motion.move(delta.x(), delta.y(), monotonic())
+                    self._wake_motion()
+            elif self.kind != "mica" and self.timer.remainingTime() > 40:
                 self.timer.start(40)
-            if self.effective_kind == 'liquid' and self.live:
-                delta = event.pos() - event.oldPos()
-                self.motion.move(delta.x(), delta.y(), monotonic())
-                self._wake_motion()
         elif event.type() == QEvent.Type.WinIdChange:
             self._failed = False
             self._clear_backdrop()
@@ -700,8 +769,11 @@ class MaterialLayer(QWidget):
             lens = self._refracted
         else:
             self._lens_key, self._refracted = None, QImage()
-        # Background optics use logical pixels; controls keep native DPR.
-        rendered = QImage(size, QImage.Format.Format_ARGB32_Premultiplied)
+        # Keep blur and refraction at logical size, but rasterize the outline
+        # at screen resolution so fractional scaling does not magnify steps.
+        rendered = QImage(math.ceil(size.width()*dpr), math.ceil(size.height()*dpr),
+                          QImage.Format.Format_ARGB32_Premultiplied)
+        rendered.setDevicePixelRatio(dpr)
         rendered.fill(Qt.GlobalColor.transparent)
         canvas = QPainter(rendered)
         paint_material(canvas, QRectF(0, 0, size.width(), size.height()), kind=kind, color=self.color,

@@ -2,7 +2,7 @@
 from unittest.mock import Mock
 
 import pytest
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QRectF, QSignalBlocker
 from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -41,7 +41,9 @@ def test_live_provider_only_runs_when_visible_in_allowed_context():
     layer.refresh()
     provider.assert_not_called()
     window.show()
-    QApplication.processEvents()
+    # Explicit refreshes own the call count, even if Qt delivers a timer tick.
+    with QSignalBlocker(layer.timer):
+        QApplication.processEvents()
     layer.refresh()
     assert provider.call_count==1 and layer.live
     first=layer.motion.pose
@@ -84,7 +86,9 @@ def test_capture_can_recover_once_after_hide_and_show_without_polling_failures()
     assert provider.call_count==1
     window.hide()
     window.show()
-    QApplication.processEvents()
+    # The timer must restart, while the explicit refresh owns the capture.
+    with QSignalBlocker(layer.timer):
+        QApplication.processEvents()
     assert layer.timer.isActive()
     layer.refresh()
     assert layer.live and layer.effective_kind=="liquid"
@@ -119,3 +123,43 @@ def test_real_main_surfaces_keep_icons_opaque_and_save_material(monkeypatch):
     panel.canvas.whiteboard_mode=True
     panel.apply_window_opacity()
     assert panel.toolbar_window.material_layer.effective_kind=="frost"
+
+
+def test_whiteboard_surfaces_do_not_retrigger_each_others_grabs(monkeypatch):
+    """A pair of idle tool windows must settle, but real edits must remain live."""
+    from PyQt6.QtCore import QRect
+    canvas = QWidget()
+    canvas.content_revision, canvas.board_style = 0, 'WHITE'
+    canvas.setGeometry(0, 0, 500, 350)
+    canvas.setStyleSheet('background: blue')
+    canvas.show()
+    windows = [QWidget(), QWidget()]
+    layers = []
+    for index, window in enumerate(windows):
+        window.setGeometry(30 + index * 150, 32, 100, 50)
+        layer = MaterialLayer(window)
+        layer.set_canvas_source(canvas)
+        layer.configure(context='whiteboard')
+        window.show()
+        layers.append(layer)
+    QApplication.processEvents()
+    grab = Mock(wraps=canvas.grab)
+    monkeypatch.setattr(canvas, 'grab', grab)
+    for layer in layers:
+        layer.timer.stop()
+        layer.refresh()
+        assert layer.backdrop.pixelColor(15, 15) == QColor('blue')
+    grab.reset_mock()
+    for _ in range(5):
+        for layer in layers:
+            layer.refresh()
+    assert grab.call_count == 0
+    canvas.repaint(QRect(40, 40, 30, 20))
+    for layer in layers:
+        layer.refresh()
+    assert grab.call_count == 1
+    canvas.setStyleSheet('background: red')
+    canvas.repaint()
+    for layer in layers:
+        layer.refresh()
+        assert layer.backdrop.pixelColor(15, 15) == QColor('red')

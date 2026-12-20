@@ -7,8 +7,9 @@ import os
 from pathlib import Path
 
 LANGUAGE_NAMES = {
-    "zh": "中文", "en": "English", "fr": "Français", "es": "Español",
-    "de": "Deutsch", "ru": "Русский", "ko": "한국어", "ja": "日本語",
+    "zh": "\u4e2d\u6587\uff08\u7b80\u4f53\uff09",
+    "zh_TW": "\u4e2d\u6587\uff08\u7e41\u9ad4\uff09",
+    "en": "English",
 }
 SCALE_MIN = 75
 SCALE_MAX = 200
@@ -20,6 +21,8 @@ ACTIVE_LANGUAGE_ENV = "MYSCREENDRAW_ACTIVE_LANGUAGE"
 
 
 def normalize_language(value):
+    if value == "zh-TW":
+        value = "zh_TW"
     return value if isinstance(value, str) and value in ("auto", *LANGUAGE_NAMES) else "auto"
 
 

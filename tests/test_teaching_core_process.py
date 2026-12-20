@@ -180,8 +180,9 @@ def center(self, view, **kwargs):
         if trace['next'] is not None:
             chapter = trace['next']; trace['next'] = None
             assert self.center.select_chapter('c01', chapter)
-            QMessageBox.exec = lambda box: QMessageBox.StandardButton.Yes
-            self.center.start_button.click()
+            from unittest.mock import patch
+            with patch.object(QMessageBox, 'exec', return_value=QMessageBox.StandardButton.Yes):
+                self.center.start_button.click()
         else:
             assert self.presenter.engine.current_step_id == 'center'
             self.center.close()

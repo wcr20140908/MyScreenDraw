@@ -192,8 +192,14 @@ def test_removing_target_identity_fails_the_same_wrong_anchor_check(snap_host, m
 
 
 def test_snap_instruction_has_no_fixed_coordinate_requirement():
+    import i18n
     from teaching.geometry_copy import GEOMETRY_COPY
-    copy = GEOMETRY_COPY['teaching_c06_recognition_snap_snap_line_body']
-    assert len(copy) == 8
-    for text in copy:
+    key = 'teaching_c06_recognition_snap_snap_line_body'
+    copy = GEOMETRY_COPY[key]
+    assert len(copy) == len(i18n._LANGS) == 2
+    for language, text in zip(i18n._LANGS, copy):
+        assert i18n.TEXT[language][key] == text
+    for language in i18n._ALL_LANGS:
+        text = i18n.TEXT[language][key]
+        assert text.strip(), language
         assert not any(point in text for point in ('240,340', '248,157', '240,150'))

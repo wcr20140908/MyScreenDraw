@@ -359,7 +359,11 @@ def test_section_results_have_complete_copy_at_all_cut_positions(kind):
             preview.set_section(result)
             assert "geometry_section_" not in preview.shape_label.text()+preview.features_label.text()
             assert all(math.isfinite(value) for point in result.flat for value in point)
-    assert all(len(value)==8 for key,value in COPY.items() if key.startswith("geometry_"))
+    import i18n
+    for key, values in COPY.items():
+        if key.startswith("geometry_"):
+            assert len(values) == len(i18n._LANGS) and all(values)
+            assert all(i18n.TEXT[lang][key] for lang in ("zh", "zh_TW", "en"))
 
 
 @pytest.mark.parametrize("bad",[None,{}, {"cells":[[1,2,1]]},{"cells":[[True,0,0]]},{"cells":[[6,0,0]]}])

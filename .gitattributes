@@ -4,3 +4,5 @@ assets/tutorials/fixtures/*.pdf -text
 # The companion descriptor hashes production sources byte-for-byte. Keep the
 # original LF bytes on Windows as well as Unix checkouts.
 plugins/ClassIsland.MyScreenDraw/** text eol=lf
+# This source catalogue is bound to the accepted companion's original CRLF bytes.
+plugins/ClassIsland.MyScreenDraw/catalog.json -text whitespace=cr-at-eol

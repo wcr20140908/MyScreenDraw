@@ -75,7 +75,7 @@ python -B -m pytest -q -p no:cacheprovider --tb=short tests/test_teaching_toolbo
 
 | 用例 | 最终实际结果 |
 |---|---|
-| test_resource_graphs_private_fixtures_and_all_eight_languages | 通过：课程图、65个八语言键、9份合成白板 |
+| test_resource_graphs_private_fixtures_and_all_supported_languages | 通过：课程图、65个八语言键、9份合成白板 |
 | test_real_calculator_keys_and_private_nonrepeating_roster | 通过：真实按键2+3=5、无bus计算、6人虚构名单连续两次不重复抽选、重置与私有roster.json保存 |
 | test_real_up_timer_and_natural_down_completion | 通过：UP开始/暂停/重置、DOWN取消旧上下文及重新启动后自然结束 |
 | test_private_board_magnifier_and_real_spotlight_motion | 通过：私有放大镜倍率/尺寸/刷新，聚光灯开启/移动/退出，课程正常结束 |

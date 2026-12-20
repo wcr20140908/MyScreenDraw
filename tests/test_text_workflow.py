@@ -694,10 +694,10 @@ class KeyboardRequestTests(WorkflowCase):
         self.assertTrue(cancelled, "面板关了却没撤销欠账，键盘会自己弹出来")
         self.assertEqual(pumped, [], "面板已经关了还去还这笔账，键盘会弹到没有输入框的界面上")
 
-    def test_the_no_touch_message_exists_in_all_eight_languages(self):
+    def test_the_no_touch_message_exists_in_all_base_languages(self):
         import i18n
 
-        self.assertEqual(len(i18n._LANGS), 8)
+        self.assertEqual(len(i18n._LANGS), 2)
         for lang in i18n._LANGS:
             table = i18n.TEXT.get(lang, {})
             self.assertIn("text_keyboard_no_touch", table, f"{lang} 缺新提示语")
@@ -986,9 +986,12 @@ class RestackTests(WorkflowCase):
         finally:
             self.main.set_window_owner = original
         stack = self.panel.floating_stack()
-        # 相邻对 + 链尾归属画布
-        self.assertEqual(len(pairs), max(0, len(stack) - 1) + 1,
-                         "归属链没有串全")
+        # Reset the previous chain before applying the new order.
+        self.assertEqual(len(pairs), 2 * len(stack), "归属链没有串全")
+        self.assertEqual(pairs[:len(stack)], [(int(w.winId()), int(self.canvas.winId())) for w in stack])
+        expected = [(int(upper.winId()), int(lower.winId())) for upper, lower in zip(stack, stack[1:])]
+        expected.append((int(stack[-1].winId()), int(self.canvas.winId())))
+        self.assertEqual(pairs[len(stack):], expected)
 
     def test_the_chain_tail_still_belongs_to_the_canvas(self):
         """链尾脱离画布的话，整条链会跌出置顶层、被普通窗口盖住。"""

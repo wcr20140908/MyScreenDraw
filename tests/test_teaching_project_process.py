@@ -47,8 +47,9 @@ BRIDGE = BRIDGE.replace(anchor, r'''        elif chapter.startswith('c08.'):
                     choice = {'cancel_open': QMessageBox.StandardButton.Cancel,
                               'discard_open': QMessageBox.StandardButton.Discard,
                               'save_then_open': QMessageBox.StandardButton.Save}[name]
-                    QMessageBox.exec = lambda self: choice
-                    panel.btn_open_project.click()
+                    from unittest.mock import patch
+                    with patch.object(QMessageBox, 'exec', return_value=choice):
+                        panel.btn_open_project.click()
                     if name == 'cancel_open':
                         assert canvas.document_signature() == trace['c08_unsaved_signature']
                     elif name == 'discard_open':

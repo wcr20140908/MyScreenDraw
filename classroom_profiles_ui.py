@@ -1,12 +1,38 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Explicit profile capture, difference confirmation, import/export and one-step undo."""
 import copy
-import json
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout,
     QLabel, QLineEdit, QListWidget, QMessageBox, QVBoxLayout)
 from classroom_profiles import differences, normalize_document, normalize_settings, read_profiles, write_profiles
 from wrapping_controls import WrappingButton
+
+
+# Display names only: profile files and their schema remain unchanged.
+_PROFILE_LABELS = {
+    "theme": ("theme",), "color_scheme": ("color_scheme",),
+    "pen_style": ("pen_defaults_tool",), "board_style": ("whiteboard",),
+    "orientation": ("orientation",), "eraser_type": ("eraser",),
+    "toolbar_material": ("material_title",),
+    "pen_width": ("pen", "width"), "eraser_size": ("eraser", "width"),
+    "marker_width": ("marker", "width"), "marker_alpha_pct": ("marker", "pen_defaults_alpha_pct"),
+    "laser_width": ("laser", "width"), "calligraphy_angle": ("pen_defaults_calligraphy_angle",),
+    "text_font_size": ("profile_text_size",),
+    "whiteboard_auto_pen": ("page_pen_return",), "submenu_animations_enabled": ("submenu_animations",),
+    "pen_color": ("pen", "pen_defaults_color"), "marker_color": ("marker", "pen_defaults_color"),
+    "laser_color": ("laser_color",), "toolbar_layout": ("toolbar_editor_title",),
+    "palm_eraser": ("settings_palm_eraser",), "pen_profiles": ("settings_pen_defaults",),
+    "color": ("pen_defaults_color",), "width": ("width",), "speed_width": ("pen_defaults_speed_width",),
+    "enabled": ("palm_enabled",), "area": ("palm_area",), "sensitivity": ("palm_sensitivity",),
+}
+_SWITCH_KEYS = {"smart_shapes": "smart_shapes", "smart_multitouch": "multitouch", "speed_width": "speed_width"}
+_ENUM_KEYS = {"theme": {"light": "light_theme", "dark": "dark_theme"},
+              "board_style": {"WHITE": "board_white", "BLACK": "board"},
+              "eraser_type": {"CIRCLE": "eraser_circle", "STROKE": "eraser_stroke"}}
+_ENUM_PREFIXES = {"pen_style": "pen_defaults_style_", "color_scheme": "color_scheme_",
+                  "orientation": "orient_", "toolbar_material": "material_",
+                  "area": "palm_area_", "sensitivity": "palm_sensitivity_"}
+_TOOLBAR_LABELS = {"mode": "mouse", "pen": "annotate", "folder": "file", "board_style": "board"}
 
 
 class ClassProfilesDialog(QDialog):
@@ -65,8 +91,47 @@ class ClassProfilesDialog(QDialog):
         profile = self.data["profiles"][row]
         self.name_edit.setText(profile["name"])
         changes = differences(self.panel.collect_settings(), profile["settings"])
-        lines = [f"{key}: {json.dumps(before, ensure_ascii=False)} → {json.dumps(after, ensure_ascii=False)}" for key,(before,after) in changes.items()]
+        lines = [self._preview_line(key, before, after) for key, (before, after) in changes.items()]
         self.preview.setText(self.tr("profile_preview")+"\n"+"\n".join(lines)[:2500])
+
+    def _preview_label(self, key):
+        return " · ".join(self.tr(label) for label in _PROFILE_LABELS[key])
+
+    def _preview_value(self, key, value):
+        if value is None:
+            return self.tr("profile_value_unset")
+        if isinstance(value, bool):
+            return self.tr("profile_value_on" if value else "profile_value_off")
+        if key == "toolbar_layout":
+            return "; ".join(self.tr("toolbar_" + state) + ": " + ", ".join(
+                self.tr(_TOOLBAR_LABELS.get(action, action)) for action in actions)
+                for state, actions in value.items())
+        if key == "pen_profiles":
+            return "; ".join(self.tr("pen_defaults_style_" + style) + ": " + self._preview_value("preset", preset)
+                             for style, preset in value.items())
+        if isinstance(value, dict):
+            return "; ".join(self._preview_label(field) + ": " + self._preview_value(field, item)
+                             for field, item in value.items())
+        if key in _ENUM_KEYS:
+            return self.tr(_ENUM_KEYS[key][value])
+        if key in _ENUM_PREFIXES:
+            return self.tr(_ENUM_PREFIXES[key] + value)
+        # Numbers, color codes and user-authored values are not interface copy.
+        return str(value)
+
+    def _preview_line(self, key, before, after):
+        if key in _SWITCH_KEYS:
+            prefix = _SWITCH_KEYS[key]
+            state = lambda value: (self.tr("profile_value_unset") if value is None
+                                   else self.tr(prefix + ("_on" if value else "_off")))
+            return state(before) + " → " + state(after)
+        if key in ("timer_alarm_volume", "ui_opacity"):
+            template = "timer_alarm_volume" if key == "timer_alarm_volume" else "opacity_value"
+            state = lambda value: (self.tr("profile_value_unset") if value is None
+                                   else self.trf(template, value=value))
+            prefix = self.tr("settings_group_interface") + " · " if key == "ui_opacity" else ""
+            return prefix + state(before) + " → " + state(after)
+        return self._preview_label(key) + ": " + self._preview_value(key, before) + " → " + self._preview_value(key, after)
 
     def commit(self, data):
         try:

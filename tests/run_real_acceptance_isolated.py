@@ -61,6 +61,9 @@ def execute(output, theme="dark"):
                 return
             original_send(flags, dx, dy)
         acceptance.probe._send = guarded_send
+        # Hold the application until after explicit widget teardown. Otherwise
+        # the local reference in main_ can disappear before the finally block.
+        app = acceptance.SystemInputApplication.instance() or acceptance.SystemInputApplication(sys.argv)
         original_exercise = acceptance.exercise
         def exercise(panel, canvas):
             try:
@@ -72,10 +75,8 @@ def execute(output, theme="dark"):
             return acceptance.main_()
         finally:
             if pressed[0]: original_send(acceptance.probe.MOUSEEVENTF_LEFTUP)
-            from PyQt6.QtWidgets import QApplication
             from conftest import _dispose_offscreen_widgets
-            app = QApplication.instance()
-            if app is not None: _dispose_offscreen_widgets(app)
+            _dispose_offscreen_widgets(app)
             sys.argv = old_args
 
 

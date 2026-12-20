@@ -13,7 +13,7 @@ from test_teaching_page_adapters import drag_to_front
 from test_teaching_writing_courses import ROOT,writing_host,next_info,assert_step,finished
 
 
-def test_pages_catalog_and_eight_language_resources_are_complete():
+def test_pages_catalog_and_two_language_resources_are_complete():
     import main,i18n
     from teaching.pages_copy import PAGES_COPY
     catalog,loader=application_catalog(main,ROOT)
@@ -23,7 +23,7 @@ def test_pages_catalog_and_eight_language_resources_are_complete():
     assert [len(chapter.steps) for chapter in course.chapters]==[7,6,7,12,7,10]
     assert len(PAGES_COPY)==105
     for key,values in PAGES_COPY.items():
-        assert len(values)==8
+        assert len(values)==2
         for language,value in zip(i18n._LANGS,values):
             assert i18n.TEXT[language][key]==value and value.strip()
             assert not any(field is not None for _,field,_,_ in Formatter().parse(value))

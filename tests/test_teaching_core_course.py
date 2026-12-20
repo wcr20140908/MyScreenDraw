@@ -54,7 +54,7 @@ def test_formal_core_has_six_real_chapters_and_24_steps_with_verified_targets():
     assert dict(files.steps[3].wait.clauses[0].equals)['version'] == 'autosave_teaching_core_files.json.gz'
 
 
-def test_formal_core_copy_is_pure_complete_eight_language_data():
+def test_formal_core_copy_is_pure_complete_two_language_data():
     import i18n
     from teaching.core_copy import CORE_COPY
     assert len(CORE_COPY) == 56
@@ -68,7 +68,7 @@ def test_formal_core_copy_is_pure_complete_eight_language_data():
             referenced.update((step.title_key, step.body_key))
     assert referenced == set(CORE_COPY)
     for key, values in CORE_COPY.items():
-        assert type(values) is tuple and len(values) == len(i18n._LANGS) == 8
+        assert type(values) is tuple and len(values) == len(i18n._LANGS) == 2
         for language, value in zip(i18n._LANGS, values):
             assert type(value) is str and value.strip() and i18n.TEXT[language][key] == value
             assert not any(field is not None for _, field, _, _ in Formatter().parse(value))

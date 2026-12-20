@@ -202,7 +202,7 @@ class LogoWindow(QWidget):
             }}
             QPushButton#LogoButton {{
                 background-color: transparent;
-                border: 2px solid {theme['accent']};
+                border: 1px solid {theme['accent']};
                 border-radius: {radius}px;
                 padding: 0px;
                 margin: 0px;
@@ -248,6 +248,7 @@ class ToolbarWindow(QWidget):
         self.orientation = "portrait"
         self.icon_buttons = {}
         self._button_width = BUTTON_WIDTH
+        self._whiteboard_width = 48
         self._button_height = BUTTON_HEIGHT
         self._wb_columns = 1
         self._main_rows = 1
@@ -453,13 +454,17 @@ class ToolbarWindow(QWidget):
         纳入测量，避免较长的退出文案被裁掉。
         """
         widest = 0
-        for btn in self.icon_buttons.values():
+        for key, btn in self.icon_buttons.items():
             text = btn.text()
             if not text:
                 continue
             font = btn.font()
             font.setPixelSize(10)
-            widest = max(widest, QFontMetrics(font).horizontalAdvance(text))
+            width = QFontMetrics(font).horizontalAdvance(text)
+            if key == "whiteboard":
+                self._whiteboard_width = max(48, min(BUTTON_WIDTH_MAX, width + 8))
+            else:
+                widest = max(widest, width)
         return max(BUTTON_WIDTH, min(BUTTON_WIDTH_MAX, widest + 8))
 
     def _reapply_button_size(self):
@@ -508,11 +513,11 @@ class ToolbarWindow(QWidget):
         from toolbar_materials import attach_material
         layer = attach_material(self)
         layer.configure(kind=layer.kind, context=layer.context, alpha=opacity/100, radius=radius, theme=theme)
-        self.setStyleSheet(f"""
+        stylesheet = f"""
             QFrame#MainFrame {{
                 background-color: transparent;
                 border-radius: {radius}px;
-                border: 2px solid {theme['accent']};
+                border: none;
             }}
             QPushButton, QToolButton {{
                 background-color: transparent;
@@ -527,11 +532,19 @@ class ToolbarWindow(QWidget):
                 max-height: {self._button_height}px;
                 font-size: 10px;
             }}
+            QToolButton#IconBtn[icon_name="whiteboard"] {{
+                min-width: {self._whiteboard_width}px;
+                max-width: {self._whiteboard_width}px;
+            }}
             QPushButton:hover, QToolButton:hover {{
                 background-color: {theme['button_hover']};
             }}
             QPushButton:pressed, QToolButton:pressed {{
                 background-color: {theme['accent']};
+                color: {theme['active_text']};
+            }}
+            QPushButton:disabled, QToolButton:disabled {{
+                color: {theme.get('disabled', theme['mode_off'])};
             }}
             QToolButton#IconBtn {{
                 background-color: transparent;
@@ -540,5 +553,7 @@ class ToolbarWindow(QWidget):
                 background-color: {theme['accent']};
                 color: {theme['active_text']};
             }}
-        """)
+        """
+        if self.styleSheet() != stylesheet:
+            self.setStyleSheet(stylesheet)
         self.setWindowOpacity(1.)

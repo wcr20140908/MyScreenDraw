@@ -22,9 +22,9 @@ def test_c08_catalog_copy_and_private_assets_are_complete():
     course = catalog.course_by_id('c08')
     assert [chapter.id for chapter in course.chapters] == ['c08.save', 'c08.open_guard', 'c08.recovery', 'c08.interval']
     assert [len(chapter.steps) for chapter in course.chapters] == [7, 8, 6, 7]
-    assert len(FILE_COPY) == 62 and sum(len(values) for values in FILE_COPY.values()) == 496
+    assert len(FILE_COPY) == 62 and sum(len(values) for values in FILE_COPY.values()) == 124
     for key, values in FILE_COPY.items():
-        assert len(values) == 8
+        assert len(values) == 2
         for language, value in zip(i18n._LANGS, values):
             assert i18n.TEXT[language][key] == value and value.strip()
             assert not any(field is not None for _, field, _, _ in Formatter().parse(value))

@@ -7,6 +7,7 @@ from PyQt6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, pyqtSlot
 from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 from PyQt6.QtWidgets import QMessageBox
 
+from i18n import tr
 from handwriting_ocr import MAX_IMAGE_SIDE, valid_insertion_text
 from handwriting_ocr_integration import HandwritingOCRAdapter
 
@@ -86,18 +87,18 @@ class CanvasHandwritingOCR(QObject):
         cv = self.panel.canvas
         segments = [segment for segment in cv.all_segments if segment["id"] in ids]
         if not segments:
-            raise ValueError("请先用选择工具框选需要识别的手写笔迹。")
+            raise ValueError(tr("ocr_select_first"))
         bounds = QRectF()
         for object_id in {segment["id"] for segment in segments}:
             rect = cv.object_bounds(object_id)
             bounds = rect if bounds.isNull() else bounds.united(rect)
         bounds = bounds.adjusted(-16, -16, 16, 16)
         if bounds.isEmpty() or not all(math.isfinite(v) for v in (bounds.x(), bounds.y(), bounds.width(), bounds.height())):
-            raise ValueError("选中笔迹范围无效，请重新选择。")
+            raise ValueError(tr("ocr_selection_invalid"))
         scale = min(2.0, MAX_IMAGE_SIDE / bounds.width(), MAX_IMAGE_SIDE / bounds.height())
         image = QImage(max(1, math.ceil(bounds.width() * scale)), max(1, math.ceil(bounds.height() * scale)), QImage.Format.Format_RGB888)
         if image.isNull():
-            raise ValueError("选中笔迹范围过大，请缩小选择范围。")
+            raise ValueError(tr("ocr_selection_large"))
         image.fill(QColor("white"))
         ink = []
         for segment in segments:
@@ -222,7 +223,7 @@ class CanvasHandwritingOCR(QObject):
     def _show_selection_notice(self, message):
         dialog = self._selection_notice
         if dialog is None:
-            dialog = QMessageBox(QMessageBox.Icon.Information, "PP-OCRv5 手写识别", message,
+            dialog = QMessageBox(QMessageBox.Icon.Information, "PP-OCRv5 " + tr("ocr_title"), message,
                                  QMessageBox.StandardButton.Ok, self.panel)
             dialog.setTextFormat(Qt.TextFormat.PlainText)
             dialog.setWindowModality(Qt.WindowModality.NonModal)

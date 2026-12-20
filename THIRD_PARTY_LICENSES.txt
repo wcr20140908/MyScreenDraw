@@ -83,6 +83,8 @@ The complete GPL v3 text is included in the root `LICENSE`.
 
 GPL-3.0-or-later 的项目许可不能单独证明已满足全部 Qt 分发义务。应按实际捆绑的 Qt 模块及第三方组件保留许可和声明，并按适用条款提供对应源码及修改/替换组件所需条件。仅提供本项目源码或上游主页链接，不应被描述为已自动满足所有义务。
 
+从 6.5.0 Beta 2 起，展台使用 Qt Multimedia。Windows 包包含 Qt 的 Windows 与 FFmpeg 媒体后端，及 Qt 运行时随附的 FFmpeg 动态库（avcodec、avformat、avutil、swresample、swscale）。它们用于视频帧采集和转换；应用未设置音频输入或录像器。FFmpeg 的许可证取决于实际构建选项，见 https://ffmpeg.org/legal.html 和 https://doc.qt.io/qt-6/qtmultimedia-ffmpeg.html 。
+
 ### 2.3 PyQt6-sip
 
 | 项目 | 内容 |
@@ -111,6 +113,14 @@ pynput 为 LGPL-3.0，与本项目的 GPL-3.0-or-later 兼容。
 | six | MIT | https://github.com/benjaminp/six |
 
 ---
+
+### 繁體中文轉換 / Traditional Chinese conversion
+
+zhconv 1.4.3 (https://github.com/gumblex/zhconv) is licensed under GPL-2.0-or-later.
+Its conversion dictionary is derived from MediaWiki's Chinese conversion tables,
+Copyright MediaWiki contributors, under GPL-2.0-or-later. The unmodified package
+license and dictionary license are bundled in `_internal/locale-licenses/zhconv/`.
+MyScreenDraw adds Taiwan UI terminology substitutions; no network is used.
 
 ### 2.6 可选 PP-OCRv5 识别运行时 / Optional OCR runtime
 

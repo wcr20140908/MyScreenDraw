@@ -3,12 +3,11 @@
 
 tests/test_multitouch.py drives _handle_touch with duck-typed events because Qt
 exposes no way to place a synthetic QEventPoint at a chosen position. This module
-closes that gap: it injects genuine contacts through the Win32 digitizer path
-(HID -> WM_POINTER -> Qt -> QTouchEvent), so what reaches the canvas is
-indistinguishable from a physical touch screen.
+closes that gap with synthetic Win32 contacts delivered as QTouchEvents.
+This verifies OS/Qt delivery, not physical touchscreen compatibility.
 
 Needs a real desktop session, and init_injection() must run before QApplication
-exists -- see tests/run_touch_injection.py. Skips rather than fails otherwise.
+exists -- use tests/run_touch_isolated_610.py, which opts in and rejects skips.
 
 Everything runs inside ONE test method on purpose. Injection is positional, so it
 depends on the canvas genuinely owning its centre pixel, and that is real desktop
@@ -33,14 +32,11 @@ if str(ROOT) not in sys.path:
 
 from tests.touch_inject import (TouchInjectionUnavailable, drag_one_finger,
                                 drag_two_fingers, init_injection, owns_pixel, native_client_geometry,
-                                qt_sees_touchscreen, raise_topmost)
+                                native_test_unavailable_reason, qt_sees_touchscreen,
+                                raise_topmost, release_active_contacts)
 
-# Must precede QApplication construction, so it runs at import time.
-try:
-    init_injection()
-    _INIT_ERROR = None
-except TouchInjectionUnavailable as exc:
-    _INIT_ERROR = str(exc)
+# Collection sends no input, even when the caller has enabled native execution.
+_INIT_ERROR = native_test_unavailable_reason()
 
 
 class CanvasInjectionTests(unittest.TestCase):
@@ -48,6 +44,10 @@ class CanvasInjectionTests(unittest.TestCase):
     def setUpClass(cls):
         if _INIT_ERROR:
             raise unittest.SkipTest(f"touch injection unavailable: {_INIT_ERROR}")
+        try:
+            init_injection()
+        except TouchInjectionUnavailable as error:
+            raise unittest.SkipTest(f"touch injection unavailable: {error}") from error
         from PyQt6.QtWidgets import QApplication
 
         cls.app = QApplication.instance() or QApplication(sys.argv[:1])
@@ -59,6 +59,8 @@ class CanvasInjectionTests(unittest.TestCase):
 
         cls.main = main
         cls.canvas = main.DrawingCanvas(None)
+        cls.addClassCleanup(cls.close_canvas)
+        cls.addClassCleanup(release_active_contacts, cancel=True)
         cls.canvas.is_drawing_mode = True
         cls.canvas.draw_state = "PEN"
         # Off: a dwell mid-gesture would convert a stroke to a shape and change
@@ -72,13 +74,15 @@ class CanvasInjectionTests(unittest.TestCase):
         cls.pump(12)
 
     @classmethod
-    def tearDownClass(cls):
+    def close_canvas(cls):
         canvas = getattr(cls, "canvas", None)
         if canvas is not None:
-            canvas._cancel_all_pointers()
-            canvas._cancel_smart_recognition(drop_pending=True)
-            canvas.hide()
-            cls.pump()
+            try:
+                canvas._cancel_all_pointers()
+                canvas._cancel_smart_recognition(drop_pending=True)
+            finally:
+                canvas.hide()
+                cls.pump()
 
     @classmethod
     def pump(cls, n=8):

@@ -14,6 +14,7 @@
 像素。同一份路径因此在 16px 托盘图标和 256px EXE 图标上都成立。
 """
 import math
+from functools import lru_cache
 
 from PyQt6.QtGui import QPainter, QPen, QColor, QPixmap, QIcon, QPainterPath, QBrush
 from PyQt6.QtCore import Qt, QRectF, QPointF
@@ -273,18 +274,6 @@ def _draw_text(p, color, s):
     p.drawRect(QRectF(s * 0.33, s * 0.76 - bar * 0.75, s * 0.34, bar * 0.75))
 
 
-def _draw_formula(p, color, s):
-    """公式：求和符号 Σ。数学意象里它最不容易和别的图标撞。"""
-    _pen(p, color, s, 1.0)
-    path = QPainterPath()
-    path.moveTo(s * 0.72, s * 0.20)
-    path.lineTo(s * 0.28, s * 0.20)
-    path.lineTo(s * 0.52, s * 0.50)
-    path.lineTo(s * 0.28, s * 0.80)
-    path.lineTo(s * 0.72, s * 0.80)
-    p.drawPath(path)
-
-
 def _draw_shape(p, color, s):
     """图形：一个方形和一个圆相交。「若干基本图形」的通用画法。"""
     _pen(p, color, s, 0.85)
@@ -460,70 +449,20 @@ def _draw_save(p, color, s):
 
 
 def _draw_settings(p, color, s):
-    """设置：齿轮。按要求这一颗保持原样，不参与本次重绘。"""
-    _pen(p, color, s, 0.8)
-    center_r = s * 0.12
-    p.drawEllipse(QRectF(s * 0.50 - center_r, s * 0.50 - center_r,
-                         center_r * 2, center_r * 2))
-    for i in range(6):
-        angle = i * 60 * math.pi / 180
-        x1 = s * 0.50 + math.cos(angle) * s * 0.20
-        y1 = s * 0.50 + math.sin(angle) * s * 0.20
-        x2 = s * 0.50 + math.cos(angle) * s * 0.35
-        y2 = s * 0.50 + math.sin(angle) * s * 0.35
-        p.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+    _pen(p, color, s, .79)
+    points = []
+    for i in range(8):
+        for step, radius in ((-.42, .303), (-.23, .393), (.23, .393), (.42, .303)):
+            angle = (i + step) * math.pi / 4
+            points.append((s * (.5 + radius * math.cos(angle)), s * (.5 + radius * math.sin(angle))))
+    _poly(p, *points)
+    p.drawEllipse(QPointF(s * .5, s * .5), s * .13, s * .13)
 
 
 def _draw_menu(p, color, s):
     _pen(p, color, s, .8)
     for y in (.28, .50, .72):
         p.drawLine(QPointF(s * .20, s * y), QPointF(s * .80, s * y))
-
-
-def _draw_appearance(p, color, s):
-    _pen(p, color, s, .75)
-    p.drawEllipse(QRectF(s * .16, s * .16, s * .68, s * .68))
-    _solid(p, color)
-    for x, y in ((.34, .34), (.60, .30), (.70, .52)):
-        p.drawEllipse(QRectF(s * (x - .055), s * (y - .055), s * .11, s * .11))
-    p.drawEllipse(QRectF(s * .32, s * .58, s * .22, s * .17))
-
-
-def _draw_layout(p, color, s):
-    _pen(p, color, s, .7)
-    p.drawRoundedRect(QRectF(s * .14, s * .18, s * .72, s * .64), s * .04, s * .04)
-    p.drawLine(QPointF(s * .38, s * .18), QPointF(s * .38, s * .82))
-    p.drawLine(QPointF(s * .38, s * .38), QPointF(s * .86, s * .38))
-
-
-def _draw_clock(p, color, s):
-    _pen(p, color, s, .75)
-    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
-    p.drawLine(QPointF(s * .50, s * .28), QPointF(s * .50, s * .52))
-    p.drawLine(QPointF(s * .50, s * .52), QPointF(s * .67, s * .63))
-
-
-def _draw_shield(p, color, s):
-    _pen(p, color, s, .75)
-    _poly(p, (s * .50, s * .12), (s * .82, s * .25), (s * .77, s * .61),
-          (s * .50, s * .88), (s * .23, s * .61), (s * .18, s * .25))
-    p.drawLine(QPointF(s * .34, s * .49), QPointF(s * .46, s * .61))
-    p.drawLine(QPointF(s * .46, s * .61), QPointF(s * .67, s * .37))
-
-
-def _draw_start(p, color, s):
-    _pen(p, color, s, .7)
-    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
-    _solid(p, color)
-    _poly(p, (s * .42, s * .32), (s * .70, s * .50), (s * .42, s * .68))
-
-
-def _draw_download(p, color, s):
-    _pen(p, color, s, .75)
-    p.drawLine(QPointF(s * .50, s * .14), QPointF(s * .50, s * .65))
-    p.drawLine(QPointF(s * .30, s * .46), QPointF(s * .50, s * .66))
-    p.drawLine(QPointF(s * .70, s * .46), QPointF(s * .50, s * .66))
-    p.drawLine(QPointF(s * .22, s * .82), QPointF(s * .78, s * .82))
 
 
 def _draw_info(p, color, s):
@@ -534,9 +473,216 @@ def _draw_info(p, color, s):
     p.drawEllipse(QRectF(s * .45, s * .27, s * .10, s * .10))
 
 
+def _draw_display(p, color, s):
+    _pen(p, color, s, .86)
+    p.drawRoundedRect(QRectF(.11*s, .17*s, .78*s, .53*s), .065*s, .065*s)
+    p.drawLine(QPointF(.5*s, .7*s), QPointF(.5*s, .84*s))
+    p.drawLine(QPointF(.33*s, .84*s), QPointF(.67*s, .84*s))
+
+
+def _draw_classroom(p, color, s):
+    _pen(p, color, s, .76)
+    _poly(p, (.08*s,.37*s), (.5*s,.17*s), (.92*s,.37*s), (.5*s,.57*s))
+    p.drawLine(QPointF(.91*s, .39*s), QPointF(.91*s, .66*s))
+    path = QPainterPath(QPointF(.24*s, .47*s))
+    path.lineTo(.24*s, .69*s)
+    path.quadTo(.5*s, .89*s, .76*s, .69*s)
+    path.lineTo(.76*s, .47*s)
+    p.drawPath(path)
+
+
+def _draw_dual(p, color, s):
+    """Two students side by side, kept legible at small toolbar sizes."""
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color))
+    # Rear person.
+    p.drawEllipse(QRectF(.57 * s, .14 * s, .23 * s, .23 * s))
+    p.drawRoundedRect(QRectF(.48 * s, .48 * s, .43 * s, .36 * s), .17 * s, .17 * s)
+    # Front person.
+    p.drawEllipse(QRectF(.18 * s, .09 * s, .29 * s, .29 * s))
+    p.drawRoundedRect(QRectF(.07 * s, .46 * s, .52 * s, .39 * s), .20 * s, .20 * s)
+
+
+def _draw_board(p, color, s):
+    """板色切换：半明半暗的圆盘，与进入白板的支架区分。"""
+    _pen(p, color, s, .86)
+    disk = QRectF(.16*s, .16*s, .68*s, .68*s)
+    p.drawEllipse(disk)
+    _solid(p, color)
+    p.drawPie(disk, 90*16, 180*16)
+
+
+def _draw_formula(p, color, s):
+    _pen(p, color, s, 1.02)
+    path = QPainterPath(QPointF(.76*s, .28*s))
+    for x, y in ((.74, .18), (.24, .18), (.52, .5), (.24, .82), (.74, .82), (.76, .72)):
+        path.lineTo(x*s, y*s)
+    p.drawPath(path)
+
+
+def _draw_clock(p, color, s):
+    _pen(p, color, s, .78)
+    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
+    p.drawLine(QPointF(s * .50, s * .28), QPointF(s * .50, s * .52))
+    p.drawLine(QPointF(s * .50, s * .52), QPointF(s * .68, s * .64))
+
+
+def _draw_appearance(p, color, s):
+    _pen(p, color, s, .72)
+    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
+    _solid(p, color)
+    p.drawEllipse(QRectF(s * .32, s * .32, s * .12, s * .12))
+    p.drawEllipse(QRectF(s * .57, s * .28, s * .12, s * .12))
+    p.drawEllipse(QRectF(s * .62, s * .54, s * .12, s * .12))
+    p.drawRoundedRect(QRectF(s * .28, s * .59, s * .28, s * .13), s * .06, s * .06)
+
+
+def _draw_layout(p, color, s):
+    _pen(p, color, s, .72)
+    p.drawRoundedRect(QRectF(s * .14, s * .18, s * .72, s * .64), s * .04, s * .04)
+    p.drawLine(QPointF(s * .38, s * .18), QPointF(s * .38, s * .82))
+    p.drawLine(QPointF(s * .38, s * .38), QPointF(s * .86, s * .38))
+
+
+def _draw_shield(p, color, s):
+    _pen(p, color, s, .74)
+    _poly(p, (s * .50, s * .12), (s * .82, s * .25), (s * .76, s * .62),
+          (s * .50, s * .88), (s * .24, s * .62), (s * .18, s * .25))
+    p.drawLine(QPointF(s * .34, s * .49), QPointF(s * .46, s * .61))
+    p.drawLine(QPointF(s * .46, s * .61), QPointF(s * .68, s * .36))
+
+
+def _draw_start(p, color, s):
+    _pen(p, color, s, .72)
+    p.drawEllipse(QRectF(s * .15, s * .15, s * .70, s * .70))
+    _solid(p, color)
+    _poly(p, (s * .42, s * .30), (s * .70, s * .50), (s * .42, s * .70))
+
+
+def _draw_download(p, color, s):
+    _pen(p, color, s, .78)
+    p.drawLine(QPointF(s * .50, s * .14), QPointF(s * .50, s * .64))
+    p.drawLine(QPointF(s * .30, s * .46), QPointF(s * .50, s * .66))
+    p.drawLine(QPointF(s * .70, s * .46), QPointF(s * .50, s * .66))
+    tray = QPainterPath(QPointF(.16*s, .65*s))
+    tray.lineTo(.16*s, .84*s)
+    tray.lineTo(.84*s, .84*s)
+    tray.lineTo(.84*s, .65*s)
+    p.drawPath(tray)
+
+
+def _draw_rect(p, color, s):
+    _pen(p, color, s)
+    p.drawRect(QRectF(.14*s, .22*s, .72*s, .56*s))
+
+
+def _draw_ellipse(p, color, s):
+    _pen(p, color, s)
+    p.drawEllipse(QRectF(.12*s, .22*s, .76*s, .56*s))
+
+
+def _draw_number(p, color, s):
+    _pen(p, color, s)
+    p.drawEllipse(QRectF(.13*s, .13*s, .74*s, .74*s))
+    p.drawLine(QPointF(.4*s, .4*s), QPointF(.52*s, .3*s))
+    p.drawLine(QPointF(.52*s, .3*s), QPointF(.52*s, .69*s))
+
+
+def _draw_ruler(p, color, s):
+    p.save()
+    p.translate(.5*s, .5*s)
+    p.rotate(-45)
+    _pen(p, color, s, .78)
+    p.drawRoundedRect(QRectF(-.42*s, -.16*s, .84*s, .32*s), .035*s, .035*s)
+    for i in range(-2, 3):
+        p.drawLine(QPointF(.14*i*s, -.16*s), QPointF(.14*i*s, (-.07 if i % 2 else .01)*s))
+    p.restore()
+
+
+def _draw_protractor(p, color, s):
+    _pen(p, color, s, .82)
+    p.drawChord(QRectF(.1*s, .28*s, .8*s, .8*s), 0, 180*16)
+    for i in range(1, 6):
+        a = i * math.pi / 6
+        p.drawLine(*(QPointF((.5+r*math.cos(a))*s, (.68-r*math.sin(a))*s) for r in (.29, .4)))
+
+
+def _draw_calculator(p, color, s):
+    _pen(p, color, s, .82)
+    p.drawRoundedRect(QRectF(.21*s, .11*s, .58*s, .78*s), .07*s, .07*s)
+    p.drawLine(QPointF(.34*s, .3*s), QPointF(.66*s, .3*s))
+    _solid(p, color)
+    for x in (.35, .5, .65):
+        for y in (.52, .71):
+            p.drawEllipse(QPointF(x*s, y*s), .05*s, .05*s)
+
+
+def _draw_dice(p, color, s):
+    _pen(p, color, s, .82)
+    p.drawRoundedRect(QRectF(.15*s, .15*s, .7*s, .7*s), .12*s, .12*s)
+    _solid(p, color)
+    for x, y in ((.32, .32), (.68, .32), (.5, .5), (.32, .68), (.68, .68)):
+        p.drawEllipse(QPointF(x*s, y*s), .057*s, .057*s)
+
+
+def _draw_timer(p, color, s):
+    _pen(p, color, s, .87)
+    p.drawEllipse(QRectF(.18*s, .25*s, .64*s, .64*s))
+    p.drawLine(QPointF(.4*s, .11*s), QPointF(.6*s, .11*s))
+    p.drawLine(QPointF(.5*s, .57*s), QPointF(.62*s, .4*s))
+    p.drawLine(QPointF(.73*s, .34*s), QPointF(.81*s, .25*s))
+
+
+def _draw_nametag(p, color, s):
+    _pen(p, color, s, .8)
+    p.drawRoundedRect(QRectF(.1*s, .24*s, .8*s, .55*s), .06*s, .06*s)
+    p.drawEllipse(QPointF(.32*s, .44*s), .07*s, .07*s)
+    p.drawArc(QRectF(.2*s, .58*s, .24*s, .2*s), 0, 180*16)
+    for y in (.44, .6):
+        p.drawLine(QPointF(.56*s, y*s), QPointF(.77*s, y*s))
+
+
+def _draw_screenshot(p, color, s):
+    _pen(p, color, s, .82)
+    _poly(p, *((x*s, y*s) for x, y in ((.12,.33), (.32,.33), (.39,.2), (.61,.2),
+                                         (.68,.33), (.88,.33), (.88,.8), (.12,.8))))
+    p.drawEllipse(QPointF(.5*s, .54*s), .14*s, .14*s)
+
+
+def _draw_magnifier(p, color, s):
+    _pen(p, color, s)
+    p.drawEllipse(QRectF(.13*s, .13*s, .54*s, .54*s))
+    p.drawLine(QPointF(.6*s, .6*s), QPointF(.85*s, .85*s))
+
+
+def _draw_keyboard(p, color, s):
+    _pen(p, color, s, .76)
+    p.drawRoundedRect(QRectF(.09*s, .22*s, .82*s, .56*s), .06*s, .06*s)
+    p.drawLine(QPointF(.33*s, .63*s), QPointF(.67*s, .63*s))
+    _solid(p, color)
+    for row in range(2):
+        for col in range(5-row):
+            p.drawRect(QRectF((.18 + .14*col + .07*row)*s, (.32 + .14*row)*s, .08*s, .075*s))
+
+
 # 图标名 → 绘制函数。main.py / app_lifecycle.py 只通过名字引用，改图形不影响调用方。
 # 未知名字会回退到「设置」图标：宁可显示一个已知形状，也不让按钮空白。
 _DRAWERS = {
+    "display": _draw_display,
+    "classroom": _draw_classroom,
+    "rect": _draw_rect,
+    "ellipse": _draw_ellipse,
+    "number": _draw_number,
+    "ruler": _draw_ruler,
+    "protractor": _draw_protractor,
+    "calculator": _draw_calculator,
+    "dice": _draw_dice,
+    "timer": _draw_timer,
+    "nametag": _draw_nametag,
+    "screenshot": _draw_screenshot,
+    "magnifier": _draw_magnifier,
+    "keyboard": _draw_keyboard,
+
     "menu": _draw_menu,
     "appearance": _draw_appearance,
     "layout": _draw_layout,
@@ -574,6 +720,8 @@ _DRAWERS = {
     "redo": _draw_redo,
     "clear": _draw_clear,
     "whiteboard": _draw_whiteboard,
+    "dual": _draw_dual,
+    "board": _draw_board,
     "page_prev": _draw_page_prev,
     "page_next": _draw_page_next,
     "settings": _draw_settings,
@@ -600,9 +748,17 @@ def make_ui_pixmap(name, color, size, dpr=1.0):
     return pixmap
 
 
+@lru_cache(maxsize=256)
+def _cached_ui_pixmap(name, color, size, dpr):
+    # Theme refreshes revisit the same compact icon set repeatedly. Reuse the
+    # rendered pixels, not QIcon instances, so callers cannot mutate shared icons.
+    return make_ui_pixmap(name, color, size, dpr)
+
+
 def make_ui_icon(name, color, size=24, dpr=1.0):
-    """生成一张功能图标。颜色由调用方按当前主题传入。"""
-    return QIcon(make_ui_pixmap(name, color, size, dpr))
+    """Generate an icon, reusing its theme/size-specific rendered pixmap."""
+    canonical = QColor(color).name(QColor.NameFormat.HexArgb)
+    return QIcon(_cached_ui_pixmap(str(name), canonical, int(size), float(dpr)))
 
 
 def make_app_icon():

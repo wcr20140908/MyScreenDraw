@@ -11,6 +11,29 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFileIconProv
 from software_guard import (GuardSettings, TARGETS, MAX_CUSTOM_PROCESSES,
                             custom_target, normalize_custom_process_name)
 from wrapping_controls import WrappingCheckBox
+from localization_guard_copy import SOURCE_KEYS
+from i18n import tr
+
+
+_PRODUCT_NAMES = {
+    '希沃白板（5 / 3 / 轻白板）': 'Seewo EasiNote (5 / 3 / Lite)',
+    '希沃白板 5C': 'Seewo EasiNote 5C', '希沃视频展台': 'Seewo EasiCamera',
+    '希沃品课': 'Seewo Pinco', '鸿合白板': 'HiteTouch Pro', '鸿合轻白板': 'HiteLightBoard',
+    'WxBoardMain 白板': 'WxBoardMain', '安道白板': 'AMDOX Whiteboard',
+    '安道视频展台': 'AMDOX Booth', '易云视频展台': 'Yiyun Visual Presenter',
+    'MAXHUB 白板': 'MAXHUB Whiteboard', '希沃 PPT 工具': 'Seewo PPT Assistant',
+    '鸿合屏幕书写': 'HiteAnnotation', '优教通': 'VCOM Teach', '希沃桌面批注': 'Seewo Desktop Annotation',
+}
+
+
+def _translate(text):
+    from i18n import CURRENT, _convert_zh_tw
+    if text in SOURCE_KEYS:
+        return tr(SOURCE_KEYS[text])
+    if text not in _PRODUCT_NAMES or CURRENT == 'zh':
+        return text
+    return _convert_zh_tw(text) if CURRENT == 'zh_TW' else _PRODUCT_NAMES[text]
+
 
 
 _LIGHT = {"panel": "#f7f9fb", "card": "#dfe6e9", "text": "#1f2933", "muted": "#52616b",
@@ -68,7 +91,7 @@ class SoftwareGuardCard(QFrame):
         super().__init__(parent)
         self.target = target
         self.confirm_enable = confirm_enable
-        self.tr = translator or (lambda text: text)
+        self.tr = translator or _translate
         self._value = False
         colors = _colors(theme)
         self.setObjectName("softwareGuardCard")
@@ -170,7 +193,7 @@ class SoftwareGuardWidget(QWidget):
     def __init__(self, parent=None, *, value=None, confirm_enable=None, translator=None,
                  icon_provider=None, theme=None, manage_window=None, unmanage_window=None):
         super().__init__(parent)
-        self.tr = translator or (lambda text: text)
+        self.tr = translator or _translate
         self.confirm_enable = confirm_enable
         self.manage_window, self.unmanage_window = manage_window, unmanage_window
         self._custom_confirmation = None
@@ -366,7 +389,7 @@ class SoftwareGuardDialog(QDialog):
 
     def __init__(self, parent=None, **kwargs):
         super().__init__(parent)
-        translator = kwargs.get("translator") or (lambda text: text)
+        translator = kwargs.get("translator") or _translate
         self.setWindowTitle(translator("进程查杀"))
         self.resize(640, 740)
         layout = QVBoxLayout(self)

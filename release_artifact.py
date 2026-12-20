@@ -39,8 +39,35 @@ REQUIRED_FILES = ('MyScreenDraw.exe', 'RELEASE-MANIFEST.json', 'LICENSE',
                   '_internal/_cffi_backend.cp311-win_amd64.pyd',
                   '_internal/cryptography/hazmat/bindings/_rust.pyd')
 from packaging_policy import SUPPORTED_QTBASE_TRANSLATIONS
-REQUIRED_FILES += tuple('_internal/PyQt6/Qt6/translations/' + name.replace('zh_cn', 'zh_CN')
+REQUIRED_FILES += tuple('_internal/PyQt6/Qt6/translations/' + name.replace('zh_cn', 'zh_CN').replace('zh_tw', 'zh_TW')
                         for name in sorted(SUPPORTED_QTBASE_TRANSLATIONS))
+TRADITIONAL_CHINESE_FILES = ('_internal/PyQt6/Qt6/translations/qtbase_zh_TW.qm',
+                             '_internal/zhconv/zhcdict.json',
+                             '_internal/locale-licenses/zhconv/LICENSE',
+                             '_internal/locale-licenses/zhconv/LICENSE.data')
+REQUIRED_FILES += TRADITIONAL_CHINESE_FILES[1:]
+# Qt wheel pinned by requirements.lock. Do not retroactively require these
+# DLLs in an already published Beta 1 or an older stable package.
+MEDIA_RUNTIME_FILES = tuple('_internal/PyQt6/' + path for path in (
+    'QtMultimedia.pyd', 'Qt6/bin/Qt6Multimedia.dll',
+    'Qt6/plugins/multimedia/ffmpegmediaplugin.dll', 'Qt6/plugins/multimedia/windowsmediaplugin.dll',
+    'Qt6/bin/avcodec-61.dll', 'Qt6/bin/avformat-61.dll', 'Qt6/bin/avutil-59.dll',
+    'Qt6/bin/swresample-5.dll', 'Qt6/bin/swscale-8.dll'))
+
+
+def media_runtime_files(version):
+    base, _, suffix = version.partition('-')
+    numeric = tuple(map(int, base.split('.')))
+    return MEDIA_RUNTIME_FILES if (numeric > (6, 5, 0) or numeric == (6, 5, 0)
+        and (not suffix or int(suffix.removeprefix('beta.')) >= 2)) else ()
+
+
+def required_files(version):
+    if media_runtime_files(version):
+        return REQUIRED_FILES + MEDIA_RUNTIME_FILES
+    return tuple(name for name in REQUIRED_FILES if name not in TRADITIONAL_CHINESE_FILES)
+
+
 CHECKS = ('unit_tests', 'staging_smoke', 'extracted_files', 'extracted_smoke')
 FORBIDDEN_BINARY_NAMES = frozenset({
     'libcrypto-3-x64.dll', 'libssl-3-x64.dll', 'qminimal.dll', 'qopensslbackend.dll',
@@ -400,7 +427,7 @@ def validate_release_zip(path, version, *, root=None, preview=False, beta_releas
     try:
         with zipfile.ZipFile(path) as archive:
             members = _members(archive, teaching)
-            required = list(REQUIRED_FILES) + list(teaching) + _opencv_required_members(members)
+            required = [*required_files(version), *teaching, *_opencv_required_members(members)]
             runtimes = [name for name in members if re.fullmatch(r'_internal/python3\d+\.dll', name)]
             if not runtimes:
                 raise ValueError('missing required Python runtime')

@@ -47,6 +47,7 @@ text_font_size drawing_mode ruler_calibrations ui_mode ui_radius ui_opacity
 update_check_enabled update_channel update_source notice_state whiteboard_auto_pen
 pen_defaults_enabled pen_defaults last_annotate_tool autosave_interval_seconds
 annotation_screen timer_alarm_volume page_copy_placement preserve_original_images language ui_scale_percent
+    auto_dock_controls auto_dock_edge
     never_prompt_autosave_recovery submenu_animations_enabled calculator_history_retention
 calculator_last_mode calculator_angle_mode calculator_x calculator_y calculator_screen""".split())
 TOOLS = ("PEN", "MARKER", "LASER", "ERASER", "SELECT", "TEXT", "SHAPE")
@@ -155,10 +156,12 @@ def rich_settings(rig):
     p.theme_name = "light"
     p.theme = p.theme_for("light", p.color_scheme)
     p.apply_theme()
+    p.set_auto_dock_controls(False, persist=False)
+    p.auto_dock_edge = "right"
     p.set_orientation("landscape")
     p.set_ui_radius(21, persist=False)
     p.set_ui_opacity(73, persist=False)
-    p.set_language_preference("ja", persist=False)
+    p.set_language_preference("zh_TW", persist=False)
     p.set_ui_scale(150, persist=False)
     p.set_never_prompt_autosave_recovery(True, persist=False)
     p.set_submenu_animations_enabled(False, persist=False)
@@ -369,6 +372,13 @@ def test_corrupt_single_field_does_not_abort_healthy_siblings(rig, field, bad):
         payload[field] = ["invalid container"]
     p, _ = rig.load(payload)
     excluded = {field}
+    if field == "auto_dock_controls":
+        assert p.auto_dock_controls is True
+        area = rig.main.toolbar_windows._available_rect(p.logo_window)
+        group = p.logo_window.geometry().united(p.toolbar_window.geometry())
+        assert group.bottom() == area.bottom()
+        assert group.right() == area.right()
+        excluded.update({"logo_x", "logo_y", "toolbar_x", "toolbar_y"})
     dependencies = (
         {"pen_profiles", "pen_color", "pen_width", "speed_width", "pen_style"},
         {"panel_x", "panel_y"},
@@ -487,7 +497,7 @@ def assert_toolbar_attached(panel):
 def test_legacy_split_positions_repair_on_startup_and_save(rig, orientation, legacy_detached):
     panel, _ = rig.fresh()
     payload = panel.collect_settings()
-    payload.update(orientation=orientation, logo_x=70, logo_y=40,
+    payload.update(orientation=orientation, logo_x=70, logo_y=40, auto_dock_controls=False,
                    toolbar_x=650, toolbar_y=500, toolbar_detached=legacy_detached,
                    ui_radius=17, ui_opacity=73, update_check_enabled=False)
     panel, _ = rig.load(payload)
@@ -527,6 +537,7 @@ def test_group_drag_position_survives_fresh_start(rig, orientation):
     from PyQt6.QtGui import QMouseEvent
     from PyQt6.QtWidgets import QApplication
     panel, _ = rig.fresh()
+    panel.set_auto_dock_controls(False, persist=False)
     panel.set_orientation(orientation)
     panel.set_ui_mode("icon", persist=False)
     toolbar = panel.toolbar_window

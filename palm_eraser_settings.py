@@ -8,6 +8,7 @@ from PyQt6.QtGui import QColor, QInputDevice, QPainter, QPen
 from PyQt6.QtWidgets import QComboBox, QGridLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 from i18n import tr
+from ink_stroke import event_time
 from palm_eraser import PalmEraser, config_from_preferences, normalize_preferences
 from palm_eraser_qt import touch_contacts
 from wrapping_controls import WrappingButton, WrappingCheckBox
@@ -36,6 +37,7 @@ class PalmEraserPreview(QWidget):
         self._cursor = None
         self._mouse_active = False
         self._touch_active = False
+        self._contacts = ()
         self._pen_active = False
         self._trial = None
         self._theme = {}
@@ -52,6 +54,7 @@ class PalmEraserPreview(QWidget):
             return
         self._preferences = value
         self.controller.configure(config_from_preferences(value))
+        self._contacts = ()
         self._last_point = self._cursor = None
         self._mouse_active = False
         self._finish_trial(completed=False)
@@ -99,6 +102,7 @@ class PalmEraserPreview(QWidget):
 
     def _cancel(self, *, sequence_ended=False):
         self.controller.cancel(sequence_ended=sequence_ended)
+        self._contacts = ()
         self._last_point = self._cursor = None
         self._mouse_active = False
         if sequence_ended:
@@ -124,35 +128,40 @@ class PalmEraserPreview(QWidget):
         ending = event.type() == QEvent.Type.TouchEnd
         if contacts is not None and contacts and all(p.phase == "released" for p in contacts):
             ending = True
-        if event.type() == QEvent.Type.TouchBegin:
+        self._contacts = (() if ending or not self.controller.config.enabled else
+                          tuple(p for p in contacts or () if p.phase != 'released'))
+        if event.type() == QEvent.Type.TouchBegin and not self._touch_active:
+            self.controller.cancel(sequence_ended=True)
             self._touch_active = True
             self._mouse_active = False
             self._last_point = None
             self._finish_trial(completed=False)
-        decision = self.controller.update(contacts, timestamp=time.perf_counter(),
+        decision = self.controller.update(contacts, timestamp=event_time(event) or time.perf_counter(),
             drawing_allowed=True, roaming=False, pen_active=self._pen_active,
             writing_active=self._mouse_active, zoom=1.0)
-        if decision.action == "candidate" and event.type() == QEvent.Type.TouchBegin:
+        if decision.action == "candidate" and self._trial is None:
             self._start_trial("palm")
         if decision.action in ("begin", "move"):
             point = QPointF(*decision.position)
             if decision.action == "begin":
                 self._last_point = None
+                for sample in decision.lead_in:
+                    self._erase_path(QPointF(*sample), decision.radius_document)
             self._erase_path(point, decision.radius_document)
         if decision.action == "end" or ending:
             self._last_point = self._cursor = None
         if not self.controller.config.enabled:
             self._set_status("palm_disabled")
         elif not ending:
-            if self._pen_active or (contacts is not None and len(contacts) > 1):
+            if decision.action == "candidate":
+                self._set_status("palm_wait")
+            elif decision.action in ("begin", "move") or (decision.consume_touch and self._cursor is not None):
+                self._set_status("palm_erasing")
+            elif self._pen_active or (contacts is not None and len(contacts) > 1):
                 self._set_status("palm_conflict")
             elif contacts is None or any(p.ellipse_diameters is None or
                     min(p.ellipse_diameters) <= 0 for p in contacts):
                 self._set_status("palm_missing_area")
-            elif decision.action == "candidate":
-                self._set_status("palm_wait")
-            elif decision.action in ("begin", "move") or (decision.consume_touch and self._cursor is not None):
-                self._set_status("palm_erasing")
             else:
                 self._set_status("palm_small_contact")
         elif self.status_key in ("palm_erasing", "palm_wait"):
@@ -252,7 +261,7 @@ class PalmEraserPreview(QWidget):
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        background = QColor(self._theme.get("input_bg", self._theme.get("panel_bg", "#f6f8fc")))
+        background = QColor(self._theme.get("input_bg", self._theme.get("panel", self._theme.get("panel_bg", "#f6f8fc"))))
         text = QColor(self._theme.get("text", "#24364d"))
         accent = QColor(self._theme.get("accent", "#307ac6"))
         painter.setBrush(background)
@@ -265,6 +274,19 @@ class PalmEraserPreview(QWidget):
         painter.setPen(QPen(accent, 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
         for line in self.segments:
             painter.drawLine(self._scaled_line(line))
+        # The trial shows the raw sensor patches separately from the circular
+        # eraser. A cross marks a point with no reported area, not a guessed size.
+        painter.setPen(QPen(text, 1.3, Qt.PenStyle.DashLine))
+        for contact in self._contacts:
+            x, y = contact.position
+            if not math.isfinite(x) or not math.isfinite(y):
+                continue
+            w, h = contact.ellipse_diameters or (0., 0.)
+            if 0 < w <= self.controller.config.max_contact_axis and 0 < h <= self.controller.config.max_contact_axis:
+                painter.drawEllipse(QPointF(x, y), w/2, h/2)
+            else:
+                painter.drawLine(QLineF(x-5, y, x+5, y))
+                painter.drawLine(QLineF(x, y-5, x, y+5))
         if self._cursor is not None:
             point, radius = self._cursor
             fill = QColor(accent)

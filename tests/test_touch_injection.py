@@ -5,7 +5,7 @@ This does not test MyScreenDraw. It pins the harness so that when multitouch
 support lands, a failure here means "the test rig broke", not "the feature broke".
 
 Needs a real desktop session -- injection is positional and the offscreen platform
-has no window at any screen pixel. Skips instead of failing when unavailable.
+has no window at any screen pixel. The isolated runner opts in and rejects skips.
 """
 import sys
 import time
@@ -17,15 +17,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tests.touch_inject import (TouchInjectionUnavailable, drag_two_fingers,
-                                init_injection, owns_pixel, native_client_geometry, qt_sees_touchscreen,
-                                raise_topmost)
+                                init_injection, native_test_unavailable_reason, owns_pixel, native_client_geometry,
+                                qt_sees_touchscreen, raise_topmost, release_active_contacts)
 
-# Must happen before QApplication is constructed, so it runs at import time.
-try:
-    init_injection()
-    _INIT_ERROR = None
-except TouchInjectionUnavailable as exc:
-    _INIT_ERROR = str(exc)
+# Collection sends no input, even when the caller has enabled native execution.
+_INIT_ERROR = native_test_unavailable_reason()
 
 
 class TouchInjectionTests(unittest.TestCase):
@@ -33,6 +29,10 @@ class TouchInjectionTests(unittest.TestCase):
     def setUpClass(cls):
         if _INIT_ERROR:
             raise unittest.SkipTest(f"touch injection unavailable: {_INIT_ERROR}")
+        try:
+            init_injection()
+        except TouchInjectionUnavailable as error:
+            raise unittest.SkipTest(f"touch injection unavailable: {error}") from error
         from PyQt6.QtCore import QEvent, Qt
         from PyQt6.QtWidgets import QApplication, QWidget
 
@@ -63,6 +63,8 @@ class TouchInjectionTests(unittest.TestCase):
         from PyQt6.QtCore import Qt
 
         self.probe = self.Probe()
+        self.addCleanup(self.close_probe)
+        self.addCleanup(release_active_contacts, cancel=True)
         self.probe.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
         self.probe.setGeometry(200, 200, 600, 400)
         self.probe.show()
@@ -70,7 +72,7 @@ class TouchInjectionTests(unittest.TestCase):
         raise_topmost(self.probe)
         self.app.processEvents()
 
-    def tearDown(self):
+    def close_probe(self):
         self.probe.close()
         self.app.processEvents()
 
@@ -102,21 +104,13 @@ class TouchInjectionTests(unittest.TestCase):
 
     def test_two_contacts_are_simultaneous(self):
         frames = self.gesture()
-        # No frames at all means the gesture never reached us -- almost always a
-        # Z-order steal between the owns_pixel() check and the injection. That is
-        # "could not test", not "multitouch is broken", so skip with a real reason
-        # rather than letting max() raise ValueError on an empty sequence.
-        if not frames:
-            self.skipTest("no touch frames arrived -- another window took the "
-                          "Z order mid-gesture")
+        self.assertTrue(frames, "no QTouchEvent arrived after native injection")
         self.assertGreaterEqual(max(n for _, n in frames), 2,
                                 "only one contact reached Qt; multitouch not usable")
 
     def test_gesture_terminates_with_touch_end(self):
         frames = self.gesture()
-        if not frames:
-            self.skipTest("no touch frames arrived -- another window took the "
-                          "Z order mid-gesture")
+        self.assertTrue(frames, "no QTouchEvent arrived after native injection")
         self.assertEqual(frames[-1][0], "END",
                          "gesture left contacts stuck down")
 

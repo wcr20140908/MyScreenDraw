@@ -2,7 +2,11 @@
 
 The Windows portable build treats package size as a release property, but never removes a runtime merely because its filename looks optional. `MyScreenDraw.spec` filters only payload covered by the build and frozen-application gates.
 
-## Current local candidate
+## Current Beta 2 candidate
+
+The **6.5.0-beta.2** candidate is 53,711,636 bytes (about 51.22 MiB). Its executable SHA-256 is `2740bce32b1d56c7046fc4c08d55c9b285d441a7518dfda1bb1f1701cbc62bfd`. Repeated archive generation, payload checks, extraction and both frozen startup checks passed. It includes the required Qt multimedia runtime and the three supported Qt translation catalogs. The sealed release archive has its own manifest and checksum; see the [Beta 2 publication record](beta2-publication-2026-12-20.md).
+
+## Historical 6.4.0 candidate
 
 The November 28, 2026 **6.4.0 local candidate** is 43,949,945 bytes (about 41.91 MiB), with SHA-256 `e51ceb4225bb9f3add6359d10e0fd00e82b382389d86894118411160a3dc9964`. It passed repeated ZIP generation, payload checks, extraction checks, and original/extracted executable startup. The main package excludes optional OCR models and their separate runtime. See the [closeout evidence](release-closeout-6.4.0-2026-11-28.md).
 
@@ -28,7 +32,7 @@ Removing 38 `api-ms-win-*` forwarders removed 790,248 unpacked bytes. The rebuil
 - Analysis runs with `PATH` restricted to Windows `System32`; the inherited developer PATH is restored afterward.
 - Remaining collected binary sources must be inside the active Python installation or Windows directory. `_ssl.pyd`, `libcrypto-3.dll`, and `libssl-3.dll` are additionally required to come from the active base Python `DLLs` directory, preventing a same-named Qt/tool copy from satisfying the broad trust-root check.
 - Windows `api-ms-win-*` and `ext-ms-win-*` API-set forwarders are excluded and forbidden by the final package/ZIP gate; supported Windows versions provide them.
-- Qt translations are limited to `qtbase_zh_CN`, `en`, `fr`, `es`, `de`, `ru`, `ko`, and `ja`, matching the eight application languages.
+- Qt translations are limited to `qtbase_zh_CN`, `qtbase_zh_TW`, and `en`, matching the three supported application languages. Traditional Chinese also requires the zhconv dictionary and both upstream licenses.
 - The unused Qt OpenSSL TLS plugin and its `-x64` OpenSSL DLL names are excluded. QtNetwork and the Windows Schannel/certificate backends remain.
 - The unused `qminimal` platform plugin is excluded only because both `qwindows` and `qoffscreen` are explicit release requirements and the frozen offscreen smoke is mandatory.
 - `_cffi_backend` remains. The installed PyInstaller cryptography hook requests it, and the frozen acceptance path does not prove that every cryptography fallback can run without it. The Ed25519 cryptography Rust binding and Python OpenSSL runtime are explicit release requirements.

@@ -13,7 +13,8 @@ if str(ROOT) not in sys.path:
 import i18n
 from i18n import TEXT as STRINGS
 
-LANGUAGES = ("zh", "en", "fr", "es", "de", "ru", "ko", "ja")
+BASE_LANGUAGES = ("zh", "en")
+LANGUAGES = ("zh", "zh_TW", "en")
 
 # Fixed labels used by TeachingCenter and TeachingController, including the
 # controller's generated button keys and the catalog's chapter status keys.
@@ -82,9 +83,10 @@ FORMAT_VALUES = {"current": 2, "completed": 3, "total": 7, "chapter": "Practice 
 
 
 class TeachingI18nTests(unittest.TestCase):
-    def test_all_fixed_keys_exist_in_all_eight_languages(self):
+    def test_all_fixed_keys_exist_in_all_three_languages(self):
         self.assertEqual(len(FIXED_KEYS), 54)
-        self.assertEqual(i18n._LANGS, LANGUAGES)
+        self.assertEqual(i18n._LANGS, BASE_LANGUAGES)
+        self.assertEqual(i18n._ALL_LANGS, LANGUAGES)
         self.assertEqual(set(STRINGS), set(LANGUAGES))
         for language in LANGUAGES:
             with self.subTest(language=language):
@@ -109,14 +111,14 @@ class TeachingI18nTests(unittest.TestCase):
                 self.assertIn(key, STRINGS["zh"])
                 self.assertEqual(STRINGS["zh"][key], value)
 
-    def test_fixed_entries_keep_eight_tuple_order_and_non_empty_values(self):
+    def test_fixed_entries_keep_two_tuple_order_and_non_empty_values(self):
         for key in sorted(FIXED_KEYS):
             with self.subTest(key=key):
                 self.assertIn(key, i18n._BASE)
                 values = i18n._BASE[key]
                 self.assertIsInstance(values, tuple)
-                self.assertEqual(len(values), len(LANGUAGES))
-                for index, language in enumerate(LANGUAGES):
+                self.assertEqual(len(values), len(BASE_LANGUAGES))
+                for index, language in enumerate(BASE_LANGUAGES):
                     with self.subTest(language=language):
                         value = STRINGS[language][key]
                         self.assertIsInstance(value, str)

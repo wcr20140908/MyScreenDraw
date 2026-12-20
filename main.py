@@ -320,7 +320,7 @@ import copy
 import tempfile
 from export_pipeline import export_document, ExportResult, ExportFailure
 from stroke_cache import StrokeGeometryCache
-from ink_stroke import RealtimeStroke, event_time, ink_outline
+from ink_stroke import NIB_VERSION, RealtimeStroke, event_time, ink_outline
 from board_view import BoardView, BoardGesture
 from palm_eraser_qt import PalmCanvasController
 from custom_colors import (CustomColorsDialog, normalize_custom_schemes,
@@ -340,7 +340,7 @@ from board_backgrounds import (normalize_background, render_background, backgrou
                                normalize_background_options)
 from concurrent.futures import ThreadPoolExecutor
 from persistence import (atomic_write_json, atomic_write_json_gz, atomic_write_project, atomic_write_autosave, read_json_maybe_gz,
-                         cleanup_temp_files, normalize_project_data, make_project_data,
+                         cleanup_temp_files, normalize_project_data, make_project_data, atomic_write_generated_project, ProjectValidationError,
                          ensure_file_size, PROJECT_KIND, AUTOSAVE_KIND, MAX_ABS_COORD,
                          MAX_IMAGES_PER_PAGE, MAX_PAGES)
 from calculator import evaluate as safe_calculate, CalculatorError, CalculatorEngine
@@ -377,7 +377,7 @@ from pen_defaults import PenDefaultsEditor, normalize_presets, capture_current, 
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QPushButton,
                              QToolButton, QCheckBox,
                              QVBoxLayout, QHBoxLayout, QWidget, QFrame, QGridLayout, QColorDialog, QSlider,
-                             QInputDialog, QMessageBox, QMenu, QFileDialog, QLineEdit, QTextEdit, QListWidget,
+                             QInputDialog, QMessageBox, QMenu, QFileDialog, QLineEdit, QTextEdit, QPlainTextEdit, QListWidget,
                              QAbstractItemView, QSizePolicy, QListWidgetItem, QDialog, QDoubleSpinBox,
                              QScroller, QToolTip, QScrollArea, QComboBox, QProgressBar, QProgressDialog,
                              QGraphicsOpacityEffect)
@@ -436,7 +436,9 @@ def canvas_owned_windows(panel, windows):
     # Background reminders stay in the visual stack, but must never inherit
     # the canvas's native owner: hiding it would hide the reminder on Windows.
     notifications = getattr(getattr(panel, "lifecycle", None), "_background_notifications", ())
-    return [window for window in windows if window not in notifications]
+    return [window for window in windows if window not in notifications
+            and window.windowType() != Qt.WindowType.Popup
+            and not getattr(window, '_keep_qt_owner', False)]
 
 
 @contextlib.contextmanager
@@ -593,10 +595,10 @@ def notify_user(parent, title, message, *, level="warning", exc=None):
 def map_io_exception(exc, path="", *, default_key="err_io"):
     """把文件/解析类异常映射为用户可读的本地化文案（含下一步建议）。
 
-    用户可感知路径（保存/打开/导出/导入）统一用它把具体异常翻译成友好提示，
-    而不是把 Python 异常文本直接丢给用户。persistence/calculator 主动抛出的
-    ValueError 消息本身已是友好文案，直接透出；其余映射到 i18n 的 err_* 模板。
+    项目校验错误的原始原因用于诊断，显示时按当前界面语言翻译。
     """
+    if isinstance(exc, ProjectValidationError):
+        return trf(exc.key, **exc.values)
     if isinstance(exc, FileNotFoundError):
         return trf("err_file_missing", path=path)
     if isinstance(exc, PermissionError):
@@ -700,7 +702,7 @@ def _color_to_hex(color):
 
 # --- 批注笔形（v6.0.0-beta.8） ---
 # "pen" 是默认笔形，线段上【不写】style 键：没用到新笔形的页面产出与旧版完全一致的
-# JSON，旧版本打开新文件时未知的 style 键会被忽略，笔迹退化成普通笔而不是报错。
+# JSON，旧版本打开新文件时未知的 style 键会被忽略，笔迹退化成软笔而不是报错。
 PEN_STYLES = ("pen", "fountain", "brush", "calligraphy", "pencil", "crayon",
               "chalk", "neon", "dashed", "rainbow", "arrow")
 # 这些笔形必须整笔合成一条路径一次画完：纹理、虚线、辉光逐段画会在接缝处叠色/断纹。
@@ -731,6 +733,9 @@ def normalize_pen_options(style, values=None):
     # Per-stroke metadata, deliberately absent from the UI option/slider table.
     if style == "chalk" and type(values.get("texture_version")) is int and values["texture_version"] == 2:
         result["texture_version"] = 2
+    version = values.get("ink_version")
+    if style in ("brush", "fountain") and type(version) is int and version in (2, NIB_VERSION):
+        result["ink_version"] = version
     return result
 
 
@@ -743,7 +748,7 @@ def pen_width_value(pen):
 
 def clone_segment(seg, **overrides):
     """复制一段笔迹。只有这一处知道线段的字段表——此前七个地方各自逐字段构造 dict，
-    新增 style/nib 时漏掉任何一处，撤销/复制/换页后笔形就悄悄变回普通笔。"""
+    新增 style/nib 时漏掉任何一处，撤销/复制/换页后笔形就悄悄变回软笔。"""
     clone = {"line": QLineF(seg["line"]), "pen": QPen(seg["pen"]), "id": seg["id"],
              "marker": seg.get("marker", False)}
     style = seg.get("style")
@@ -808,16 +813,19 @@ def style_texture(style, color, options=None):
     _TEXTURE_CACHE[key] = image
     return image
 
-def _parse_id(value):
+def _parse_id(value, cache=None):
     """Return a hashable runtime id; untrusted containers never reach set operations."""
-    if value is None:
-        return uuid.uuid4()
     if not isinstance(value, str) or not value or len(value) > 128:
         return uuid.uuid4()
+    if cache is not None and value in cache:
+        return cache[value]
     try:
-        return uuid.UUID(value)
+        parsed = uuid.UUID(value)
     except ValueError:
-        return value
+        parsed = value
+    if cache is not None:
+        cache[value] = parsed
+    return parsed
 
 
 def _coerce_bounded_float(value, default, minimum=-MAX_ABS_COORD, maximum=MAX_ABS_COORD):
@@ -929,7 +937,7 @@ def deserialize_image(data):
     pos = data.get("pos", [0, 0])
     size = data.get("size", [1, 1])
     return {
-        "id": _parse_id(data.get("id", uuid.uuid4())),
+        "id": _parse_id(data.get("id")),
         "pos": QPointF(_coerce_bounded_float(pos[0], 0.0), _coerce_bounded_float(pos[1], 0.0)),
         "size": QSizeF(max(1.0, _coerce_float(size[0], 1.0)), max(1.0, _coerce_float(size[1], 1.0))),
         "rotation": _coerce_float(data.get("rotation", 0.0), 0.0),
@@ -1017,7 +1025,7 @@ def serialize_page(page):
             shape_data["rotation"] = item["rotation"]
         serialized["shapes"].append(shape_data)
     serialized["images"] = [serialize_image(item) for item in page.get("images", [])]
-    for key in ("page_id", "name", "view"):
+    for key in ("page_id", "name", "view", "image_annotation"):
         if key in page:
             serialized[key] = page[key]
     return serialized
@@ -1028,13 +1036,14 @@ def deserialize_page(data):
             "page_id": data.get("page_id", str(uuid.uuid4())),
             "background_template": normalize_background(data.get("background_template")),
             "background_options": normalize_background_options(data.get("background_options"), data.get("background_template"))}
+    stroke_ids = {}
     for seg in data.get("segments", []):
         p1, p2 = seg["p1"], seg["p2"]
         color = QColor(seg.get("color", "#000000"))
         pen = QPen(color, 1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
         pen.setWidthF(max(0.5, min(200.0, _coerce_float(seg.get("width", 1), 1.0))))
         entry = {
-            "id": _parse_id(seg.get("id", uuid.uuid4())),
+            "id": _parse_id(seg.get("id"), stroke_ids),
             "line": QLineF(float(p1[0]), float(p1[1]), float(p2[0]), float(p2[1])),
             "pen": pen,
             "marker": bool(seg.get("marker", False)),
@@ -1052,12 +1061,14 @@ def deserialize_page(data):
                 and all(isinstance(w, (float, int)) and not isinstance(w, bool)
                         and .1 <= w <= 400 and math.isfinite(w) for w in widths)):
             entry["ink"] = tuple(float(w) for w in widths)
+            width = max(entry["ink"])
+        if "ink" in entry:
             pen.setWidthF(max(entry["ink"]))
         page["segments"].append(entry)
     for item in data.get("texts", []):
         pos = item.get("pos", [0, 0])
         entry = {
-            "id": _parse_id(item.get("id", uuid.uuid4())),
+            "id": _parse_id(item.get("id")),
             "text": item.get("text", ""),
             "pos": QPointF(_coerce_bounded_float(pos[0], 0.0), _coerce_bounded_float(pos[1], 0.0)),
             "color": QColor(item.get("color", "#000000")),
@@ -1081,7 +1092,7 @@ def deserialize_page(data):
     for item in data.get("shapes", []):
         kind = item.get("kind", "rect")
         shape = {
-            "id": _parse_id(item.get("id", uuid.uuid4())),
+            "id": _parse_id(item.get("id")),
             "type": item.get("type", "RECT"),
             "kind": kind,
             "color": QColor(item.get("color", "#000000")),
@@ -1118,7 +1129,7 @@ def deserialize_page(data):
             shape["rotation"] = _coerce_float(item.get("rotation", 0), 0.0)
         page["shapes"].append(shape)
     page["images"] = [deserialize_image(item) for item in data.get("images", [])]
-    for key in ("page_id", "name", "view"):
+    for key in ("page_id", "name", "view", "image_annotation"):
         if key in data:
             page[key] = data[key]
     return page
@@ -1150,8 +1161,7 @@ def install_qt_translations(app):
     """Install Qt's standard-dialog translations for the app's active language."""
     translator = QTranslator(app)
     translations_path = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
-    # Qt uses a region-qualified filename for Simplified Chinese; the other seven
-    # supported languages use their application language code directly.
+    # Both Chinese variants have region-qualified Qt translation filenames.
     language = "zh_CN" if CURRENT == "zh" else CURRENT
     filename = f"qtbase_{language}.qm"
     if translator.load(filename, translations_path):
@@ -2441,259 +2451,10 @@ def make_rotate_icon(color, size=22):
 # .svg/.png：MyScreenDraw.spec 的 datas 只带许可证文件，加图片就得同时改打包清单，
 # 且冻结后路径解析多一层出错面。QPainter 画出来的图标任何环境完全一致，零资源依赖。
 
-def _icon_canvas(size):
-    """返回 (pixmap, painter)，painter 已开抗锯齿。调用方负责 painter.end()。"""
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    return pixmap, painter
-
-
-def _icon_pen(painter, color, size, scale=1.0):
-    pen = QPen(QColor(color), max(1.6, size / 11.0 * scale))
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    painter.setPen(pen)
-    painter.setBrush(Qt.BrushStyle.NoBrush)
-    return pen
-
-
-def _icon_arrow_head(painter, color, tip, direction, head):
-    """在 tip 处画一个指向 direction（弧度）的实心三角箭头。"""
-    painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(color))
-    left = direction + math.radians(140)
-    right = direction - math.radians(140)
-    painter.drawPolygon(QPolygonF([
-        QPointF(tip.x(), tip.y()),
-        QPointF(tip.x() + head * math.cos(left), tip.y() + head * math.sin(left)),
-        QPointF(tip.x() + head * math.cos(right), tip.y() + head * math.sin(right)),
-    ]))
-
-
-def _draw_icon_pen(p, color, s):
-    """笔：斜置的笔杆 + 笔尖三角。"""
-    _icon_pen(p, color, s, 1.15)
-    p.drawLine(QPointF(s * 0.30, s * 0.70), QPointF(s * 0.72, s * 0.26))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawPolygon(QPolygonF([                      # 笔尖
-        QPointF(s * 0.18, s * 0.82), QPointF(s * 0.34, s * 0.76), QPointF(s * 0.24, s * 0.66),
-    ]))
-    _icon_pen(p, color, s, 0.9)
-    p.drawLine(QPointF(s * 0.62, s * 0.18), QPointF(s * 0.80, s * 0.36))   # 笔帽横线
-
-
-def _draw_icon_eraser(p, color, s):
-    """橡皮：倾斜的方块 + 一道分割线。"""
-    _icon_pen(p, color, s)
-    body = QPolygonF([
-        QPointF(s * 0.22, s * 0.66), QPointF(s * 0.56, s * 0.24),
-        QPointF(s * 0.80, s * 0.44), QPointF(s * 0.46, s * 0.86),
-    ])
-    p.drawPolygon(body)
-    p.drawLine(QPointF(s * 0.34, s * 0.76), QPointF(s * 0.68, s * 0.34))
-
-
-def _draw_icon_select(p, color, s):
-    """框选：虚线矩形。"""
-    pen = QPen(QColor(color), max(1.6, s / 12.0))
-    pen.setStyle(Qt.PenStyle.DashLine)
-    pen.setDashPattern([3, 2])
-    p.setPen(pen)
-    p.setBrush(Qt.BrushStyle.NoBrush)
-    p.drawRect(QRectF(s * 0.20, s * 0.24, s * 0.60, s * 0.52))
-
-
-def _draw_icon_text(p, color, s):
-    """文本框：一个大写 T 的横竖两笔（画出来而不是写字，避免字体差异）。"""
-    _icon_pen(p, color, s, 1.2)
-    p.drawLine(QPointF(s * 0.24, s * 0.26), QPointF(s * 0.76, s * 0.26))
-    p.drawLine(QPointF(s * 0.50, s * 0.26), QPointF(s * 0.50, s * 0.78))
-
-
-def _draw_icon_shape(p, color, s):
-    """图形：三角 + 圆，表示「一组图形」。"""
-    _icon_pen(p, color, s, 0.95)
-    p.drawPolygon(QPolygonF([
-        QPointF(s * 0.20, s * 0.72), QPointF(s * 0.46, s * 0.24), QPointF(s * 0.70, s * 0.72),
-    ]))
-    p.drawEllipse(QRectF(s * 0.54, s * 0.50, s * 0.30, s * 0.30))
-
-
-def _draw_icon_tools(p, color, s):
-    """工具：三格九宫（表示一堆小工具的集合）。"""
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    cell = s * 0.17
-    for row in range(2):
-        for col in range(3):
-            p.drawRoundedRect(QRectF(s * 0.18 + col * s * 0.26, s * 0.30 + row * s * 0.26, cell, cell),
-                              cell * 0.3, cell * 0.3)
-
-
-def _draw_icon_file(p, color, s):
-    """文件：带折角的纸张。"""
-    _icon_pen(p, color, s, 0.95)
-    p.drawPolygon(QPolygonF([
-        QPointF(s * 0.28, s * 0.16), QPointF(s * 0.60, s * 0.16),
-        QPointF(s * 0.74, s * 0.32), QPointF(s * 0.74, s * 0.84), QPointF(s * 0.28, s * 0.84),
-    ]))
-    p.drawPolyline(QPolygonF([                     # 折角
-        QPointF(s * 0.60, s * 0.16), QPointF(s * 0.60, s * 0.32), QPointF(s * 0.74, s * 0.32),
-    ]))
-
-
-def _draw_icon_undo(p, color, s, mirror=False):
-    """撤销/重做：半圆弧 + 端点箭头。mirror=True 是重做。"""
-    _icon_pen(p, color, s, 1.0)
-    box = QRectF(s * 0.20, s * 0.26, s * 0.60, s * 0.46)
-    if mirror:
-        p.drawArc(box, 30 * 16, 130 * 16)
-        tip = QPointF(box.right() - box.width() * 0.06, box.center().y() - box.height() * 0.18)
-        _icon_arrow_head(p, color, tip, math.radians(115), s * 0.24)
-    else:
-        p.drawArc(box, 20 * 16, 130 * 16)
-        tip = QPointF(box.left() + box.width() * 0.06, box.center().y() - box.height() * 0.14)
-        _icon_arrow_head(p, color, tip, math.radians(65), s * 0.24)
-    _icon_pen(p, color, s, 1.0)
-    p.drawLine(QPointF(box.left() + box.width() * 0.1, box.center().y() + box.height() * 0.1),
-               QPointF(box.right() - box.width() * 0.1, box.center().y() + box.height() * 0.1))
-
-
-def _draw_icon_clear(p, color, s):
-    """清屏：一个 ✗（两条对角线），程序化画不依赖字形。"""
-    _icon_pen(p, color, s, 1.25)
-    p.drawLine(QPointF(s * 0.26, s * 0.26), QPointF(s * 0.74, s * 0.74))
-    p.drawLine(QPointF(s * 0.74, s * 0.26), QPointF(s * 0.26, s * 0.74))
-
-
-def _draw_icon_whiteboard(p, color, s):
-    """白板：一块板 + 底部支架。"""
-    _icon_pen(p, color, s, 0.95)
-    p.drawRect(QRectF(s * 0.16, s * 0.22, s * 0.68, s * 0.44))
-    p.drawLine(QPointF(s * 0.50, s * 0.66), QPointF(s * 0.50, s * 0.80))
-    p.drawLine(QPointF(s * 0.34, s * 0.84), QPointF(s * 0.66, s * 0.84))
-
-
-def _draw_icon_settings(p, color, s):
-    """设置：齿轮（八齿 + 中心孔）。"""
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    center = QPointF(s / 2.0, s / 2.0)
-    outer, inner, hole = s * 0.40, s * 0.25, s * 0.11
-    path = QPainterPath()
-    teeth = 8
-    for i in range(teeth * 2):
-        angle = math.pi * i / teeth
-        radius = outer if i % 2 == 0 else inner
-        point = QPointF(center.x() + radius * math.cos(angle), center.y() + radius * math.sin(angle))
-        if i == 0:
-            path.moveTo(point)
-        else:
-            path.lineTo(point)
-    path.closeSubpath()
-    ring = QPainterPath()
-    ring.addEllipse(center, hole, hole)
-    p.drawPath(path.subtracted(ring))
-
-
-def _draw_icon_exit(p, color, s):
-    """退出：电源符号（开口圆环 + 竖线）。"""
-    _icon_pen(p, color, s, 1.15)
-    p.drawArc(QRectF(s * 0.22, s * 0.24, s * 0.56, s * 0.56), 60 * 16, 240 * 16)
-    p.drawLine(QPointF(s / 2.0, s * 0.16), QPointF(s / 2.0, s * 0.46))
-
-
-def _draw_icon_mode(p, color, s):
-    """穿透/绘图模式：手指点击的指示（圆 + 下方短线）。"""
-    _icon_pen(p, color, s, 1.0)
-    p.drawEllipse(QRectF(s * 0.28, s * 0.20, s * 0.44, s * 0.44))
-    p.drawLine(QPointF(s * 0.50, s * 0.70), QPointF(s * 0.50, s * 0.86))
-    p.drawLine(QPointF(s * 0.30, s * 0.80), QPointF(s * 0.70, s * 0.80))
-
-
-def _draw_icon_prev(p, color, s):
-    _icon_pen(p, color, s, 1.1)
-    p.drawLine(QPointF(s * 0.62, s * 0.24), QPointF(s * 0.36, s * 0.50))
-    p.drawLine(QPointF(s * 0.36, s * 0.50), QPointF(s * 0.62, s * 0.76))
-
-
-def _draw_icon_next(p, color, s):
-    _icon_pen(p, color, s, 1.1)
-    p.drawLine(QPointF(s * 0.38, s * 0.24), QPointF(s * 0.64, s * 0.50))
-    p.drawLine(QPointF(s * 0.64, s * 0.50), QPointF(s * 0.38, s * 0.76))
-
-
-def _draw_icon_new_page(p, color, s):
-    """新页：纸张 + 加号。"""
-    _icon_pen(p, color, s, 0.9)
-    p.drawRect(QRectF(s * 0.20, s * 0.16, s * 0.42, s * 0.56))
-    _icon_pen(p, color, s, 1.1)
-    p.drawLine(QPointF(s * 0.68, s * 0.58), QPointF(s * 0.68, s * 0.88))
-    p.drawLine(QPointF(s * 0.53, s * 0.73), QPointF(s * 0.83, s * 0.73))
-
-
-def _draw_icon_board(p, color, s):
-    """板色：一半实心一半空心的方块。"""
-    _icon_pen(p, color, s, 0.9)
-    box = QRectF(s * 0.20, s * 0.24, s * 0.60, s * 0.52)
-    p.drawRect(box)
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(color))
-    p.drawRect(QRectF(box.left(), box.top(), box.width() / 2.0, box.height()))
-
-
-def _draw_icon_pages(p, color, s):
-    """页码/缩略图：两张叠放的纸。"""
-    _icon_pen(p, color, s, 0.9)
-    p.drawRect(QRectF(s * 0.18, s * 0.28, s * 0.42, s * 0.46))
-    p.drawRect(QRectF(s * 0.36, s * 0.18, s * 0.42, s * 0.46))
-
-
-_UI_ICONS = {
-    "mode": _draw_icon_mode,
-    "pen": _draw_icon_pen,
-    "eraser": _draw_icon_eraser,
-    "select": _draw_icon_select,
-    "text": _draw_icon_text,
-    "shape": _draw_icon_shape,
-    "tools": _draw_icon_tools,
-    "file": _draw_icon_file,
-    "undo": _draw_icon_undo,
-    "redo": lambda p, c, s: _draw_icon_undo(p, c, s, mirror=True),
-    "clear": _draw_icon_clear,
-    "whiteboard": _draw_icon_whiteboard,
-    "settings": _draw_icon_settings,
-    "exit": _draw_icon_exit,
-    "prev": _draw_icon_prev,
-    "next": _draw_icon_next,
-    "new_page": _draw_icon_new_page,
-    "board": _draw_icon_board,
-    "pages": _draw_icon_pages,
-}
-
-
 def make_ui_icon(name, color, size=22):
-    """按名字程序化绘制界面图标；未登记的名字返回空图标而不是抛异常。
-
-    返回空图标是刻意的：图标 UI 有二十来个按钮，某个名字写错不该让整个面板构造失败
-    （构造失败会走到 main 里的「窗口创建失败」弹窗，等于开不了机）。少一个图标只是
-    那颗按钮空着，其余照常可用。
-    """
-    draw = _UI_ICONS.get(name)
-    if draw is None:
-        # 图标式工具栏用的是 ui_icons 里的新名字（mouse/folder/close…），这张旧表没有；
-        # 换主题时 repaint_ui_icons 若从这里拿到空图标，「穿透模式」「文件」就会秃掉。
-        from ui_icons import make_ui_icon as _make_new_icon
-        return _make_new_icon(name, color, size)
-    pixmap, painter = _icon_canvas(size)
-    try:
-        draw(painter, color, float(size))
-    finally:
-        painter.end()
-    return QIcon(pixmap)
+    """统一使用 ui_icons 的原创图标词典，避免经典栏与图标栏出现两套画法。"""
+    from ui_icons import make_ui_icon as _make_new_icon
+    return _make_new_icon(name, color, size)
 
 
 # --- 笔迹图形识别：把手绘的不规则笔迹拟合成标准平面图形（纯几何，零依赖） ---
@@ -3538,9 +3299,14 @@ class DrawingCanvas(QMainWindow):
         self.shape_items = []
         self.image_items = []     # 导入的图片/PDF 页：以 PNG→base64 内嵌进项目文件
         self.whiteboard_mode = False
+        self._image_annotation_mode = False
+        self._image_touch_navigation = False
+        self._image_first_contact = None
         self.board_view = BoardView()
         self._board_gesture = BoardGesture()
         self._pan_point = None
+        self._pan_frame = None
+        self._prepare_pan_frame = False
         self._teaching_roam_action = None
         self._teaching_roam_anchor = None
         self.board_style = "WHITE"
@@ -3637,6 +3403,7 @@ class DrawingCanvas(QMainWindow):
         self._touch_owns_input = False       # 多指已接管：忽略 Windows 补发的合成鼠标事件
         self._touch_sequence_since = None    # 本次触控序列开始的时刻（判断鼠标笔属于谁）
         self._mouse_stroke_since = None      # 鼠标路径当前这一笔的起笔时刻
+        self._mouse_stroke_device_type = None
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents, True)
         # 虚线连击链（连续共线短直线合并为虚线）
         self.dash_chain = None
@@ -3687,9 +3454,8 @@ class DrawingCanvas(QMainWindow):
     @staticmethod
     def point_to_segment_distance_sq(pos, line):
         px, py = pos.x(), pos.y()
-        ax, ay = line.p1().x(), line.p1().y()
-        bx, by = line.p2().x(), line.p2().y()
-        dx, dy = bx - ax, by - ay
+        ax, ay = line.x1(), line.y1()
+        dx, dy = line.x2() - ax, line.y2() - ay
         length_sq = dx * dx + dy * dy
         if length_sq == 0:
             return (px - ax) ** 2 + (py - ay) ** 2
@@ -3913,7 +3679,7 @@ class DrawingCanvas(QMainWindow):
 
     @property
     def preserve_original_images(self):
-        return getattr(self.panel, "preserve_original_images", True)
+        return self.image_annotation_mode or getattr(self.panel, "preserve_original_images", True)
 
     def editable_image_items(self):
         return () if self.preserve_original_images else self.image_items
@@ -4073,7 +3839,13 @@ class DrawingCanvas(QMainWindow):
         return transform.mapRect(rect)
 
     @property
+    def image_annotation_mode(self):
+        return not self.whiteboard_mode and self._image_annotation_mode
+
+    @property
     def board_view_active(self):
+        if self.image_annotation_mode:
+            return True
         ppt = getattr(self, "_ppt_annotation", None)
         if ppt is not None and ppt.owns_live_page:
             return True
@@ -4083,8 +3855,13 @@ class DrawingCanvas(QMainWindow):
     @property
     def is_roaming(self):
         ppt = getattr(self, "_ppt_annotation", None)
-        return (not (ppt is not None and ppt.owns_live_page)
-                and self.board_view_active and not self.is_drawing_mode)
+        if ppt is not None and ppt.owns_live_page:
+            return False
+        if self.image_annotation_mode:
+            # Image transforms do not turn normal mouse mode into board roaming.
+            return self.is_drawing_mode and (self._image_touch_navigation
+                or self.panel.image_annotation.live)
+        return self.board_view_active and not self.is_drawing_mode
 
     def to_document(self, point):
         return self.board_view.to_document(point) if self.board_view_active else QPointF(point)
@@ -4107,6 +3884,11 @@ class DrawingCanvas(QMainWindow):
         elif self.panel:
             self.panel.project_dirty = True
         self.update()
+
+    def _end_pan_preview(self):
+        if self._pan_frame is not None:
+            self._pan_frame = None
+            self.update()  # Settle fractional offsets with the original vector paths.
 
     def _cancel_teaching_roam(self):
         token = getattr(self, "_teaching_roam_action", None)
@@ -4147,6 +3929,7 @@ class DrawingCanvas(QMainWindow):
             "name": self._page_name,
             "_revision": self._page_revision,
             "view": self.board_view.to_data(),
+            **({'image_annotation': True} if self.image_annotation_mode else {}),
             "background_template": self.background_template,
             "background_options": dict(self.background_options),
             "segments": self.clone_segments(),
@@ -4165,6 +3948,7 @@ class DrawingCanvas(QMainWindow):
                 "background_template": self.background_template,
                 "background_options": dict(self.background_options),
                 "view": self.board_view.to_data(),
+                **({'image_annotation': True} if self.image_annotation_mode else {}),
                 "_revision": self._page_revision, "segments": self.all_segments,
                 "shapes": self.shape_items, "texts": self.text_items, "images": self.image_items}
 
@@ -4172,6 +3956,7 @@ class DrawingCanvas(QMainWindow):
         """Invalidate revision caches after mutation, never just navigation."""
         if strokes_changed:
             self._stroke_geometry_cache.invalidate()
+        self._pan_frame = None
         self._revision_counter += 1
         self._page_revision = self._revision_counter
         self.content_revision += 1
@@ -4193,7 +3978,7 @@ class DrawingCanvas(QMainWindow):
         segments = page.get("segments", [])
         last = segments[-1]["line"] if segments else None
         return (page.get("page_id", id(page)), page.get("_revision", 0),
-                page.get("name", ""), tuple(page.get("view", {}).get(k, v)
+                page.get("name", ""), page.get('image_annotation', False), tuple(page.get("view", {}).get(k, v)
                     for k, v in (("x", 0.0), ("y", 0.0), ("zoom", 1.0))), len(segments), len(page.get("texts", [])),
                 len(page.get("shapes", [])), len(page.get("images", [])),
                 (last.x2(), last.y2()) if last is not None else None)
@@ -4220,6 +4005,15 @@ class DrawingCanvas(QMainWindow):
 
     def document_signature(self):
         """No clones/JSON/painting: page navigation alone is not an edit."""
+        media = getattr(self.panel, 'image_annotation', None)
+        ppt = getattr(self, '_ppt_annotation', None)
+        if media is not None and media.page is not None:
+            borrowed = getattr(ppt, '_normal', None)
+            board = tuple(self.page_cache_key(self.live_page() if self.whiteboard_mode and i == self.current_page
+                          else page) for i, page in enumerate(self.pages))
+            normal = (borrowed['page'] if borrowed and borrowed['page'].get('image_annotation') is True else
+                      self.live_page() if media.owns_live_page and not media.live else media.page)
+            return (ppt.normal_board_style if borrowed else self.board_style, board, self.page_cache_key(normal))
         ppt = getattr(self, "_ppt_annotation", None)
         if ppt is not None and ppt.owns_live_page:
             return (ppt.normal_board_style, tuple(self.page_cache_key(page) for page in self.pages))
@@ -4235,12 +4029,64 @@ class DrawingCanvas(QMainWindow):
     def document_pages(self):
         # A hidden whiteboard is still the same complete document. Desktop ink
         # edits its active page, matching enter/exit-whiteboard behavior.
+        media = getattr(self.panel, 'image_annotation', None)
+        if media is not None and media.page is not None:
+            return media.document_pages()
         self.save_current_page()
         return list(self.pages)
 
+    def snapshot_document_pages(self):
+        """Build detached page data without cloning the live page's Qt objects.
+
+        Callers must treat the returned live-page lists/items as read-only and
+        consume them synchronously. Media/PPT controllers retain their own page
+        ownership rules and use the established document_pages() path.
+        """
+        media = getattr(self.panel, "image_annotation", None)
+        ppt = getattr(self, "_ppt_annotation", None)
+        if ((media is not None and media.page is not None)
+                or (ppt is not None and ppt.owns_live_page)):
+            return self.document_pages()
+        self._finish_erase(preserve_fingers=True)
+        self.ensure_page_names()
+        pages = list(self.pages)
+        live = self.live_page()
+        if pages:
+            if 0 <= self.current_page < len(pages):
+                pages[self.current_page] = live
+        else:
+            pages = [live]
+        return pages
+
+    def document_page_count(self):
+        media = getattr(self.panel, 'image_annotation', None)
+        return len(self.pages) + int(media is not None and media.page is not None)
+
+    def document_current_page(self):
+        media = getattr(self.panel, 'image_annotation', None)
+        if media is not None and media.page is not None:
+            return media.document_current_page()
+        return self.current_page
+
+    def restore_document_pages(self, pages, current, whiteboard):
+        controls = getattr(self.panel, 'media_window', None)
+        if controls is not None:
+            controls.stop_live()
+        if any(p.get('image_annotation') is True for p in pages):
+            self.panel._ensure_image_annotation().restore(pages, current)
+        else:
+            if self.panel.image_annotation is not None:
+                self.panel.image_annotation.stop_live()
+            self.panel.image_annotation = None
+            self.whiteboard_mode = whiteboard
+            self.pages = pages
+            self.current_page = current
+            self.load_page(pages[current])
+            self.reset_history()
+
     def serialized_document_pages(self):
-        """Return immutable-by-convention pure-data pages; reuse untouched pages."""
-        pages = self.document_pages()
+        """Detach directly into pure data; don't clone a Qt page just to encode it."""
+        pages = self.snapshot_document_pages()
         cached = {}
         result = []
         for page in pages:
@@ -4293,10 +4139,14 @@ class DrawingCanvas(QMainWindow):
             if self.panel:
                 self.panel.close_text_input()
         self.board_view = BoardView.from_data(page.get("view"))
+        self._image_annotation_mode = page.get('image_annotation') is True
+        self._image_touch_navigation = False
+        self._image_first_contact = None
         self.background_template = normalize_background(page.get("background_template"))
         self.background_options = normalize_background_options(page.get("background_options"), self.background_template)
         self._board_gesture.clear()
         self._pan_point = None
+        self._pan_frame = None
         self._page_id = page.setdefault("page_id", str(uuid.uuid4()))
         self._page_name = page.get("name", "")
         self.ensure_page_names()
@@ -4322,7 +4172,12 @@ class DrawingCanvas(QMainWindow):
             self.current_page = 0
 
     def save_current_page(self):
-        self._finish_erase()
+        self._finish_erase(preserve_fingers=True)
+        media = getattr(self.panel, 'image_annotation', None)
+        if media is not None and media.owns_live_page:
+            if not media.live:
+                media.page = self.capture_page()
+            return
         ppt = getattr(self, "_ppt_annotation", None)
         if ppt is not None and ppt.owns_live_page:
             return ppt.save_current_page()
@@ -4417,10 +4272,13 @@ class DrawingCanvas(QMainWindow):
     def _is_erase_delta(cls, entry):
         return isinstance(entry, dict) and entry.get(cls.DELTA_MARK) == "erase"
 
-    def _finish_erase(self):
+    def _finish_erase(self, *, preserve_fingers=False):
         palm = getattr(self, "palm_eraser", None)
         if palm is not None:
-            palm.end_before_edit()
+            if preserve_fingers:
+                palm.end_before_edit(preserve_fingers=True)
+            else:
+                palm.end_before_edit()
         entry = self.pending_undo
         if not self._is_erase_delta(entry):
             return False
@@ -4678,6 +4536,8 @@ class DrawingCanvas(QMainWindow):
 
     def undo(self):
         self._finish_erase()
+        if self.image_annotation_mode and self.panel.image_annotation.live:
+            return False
         if not self.undo_stack:
             return False
         operation = self._begin_teaching_operation("history.undone")
@@ -4700,6 +4560,8 @@ class DrawingCanvas(QMainWindow):
 
     def redo(self):
         self._finish_erase()
+        if self.image_annotation_mode and self.panel.image_annotation.live:
+            return False
         if not self.redo_stack:
             return False
         operation = self._begin_teaching_operation("history.redone")
@@ -4736,6 +4598,11 @@ class DrawingCanvas(QMainWindow):
             ppt.detach()
         if self.whiteboard_mode:
             return
+        media = getattr(self.panel, 'image_annotation', None)
+        if media is not None and media.page is not None:
+            media.enter_board()
+            self.update()
+            return
         operation = self._begin_teaching_operation("whiteboard.entered")
         self._cancel_smart_recognition(drop_pending=True)  # 进白板：放弃当前页未触发的延迟识别
         self.whiteboard_mode = True
@@ -4759,6 +4626,11 @@ class DrawingCanvas(QMainWindow):
 
     def exit_whiteboard(self):
         if not self.whiteboard_mode:
+            return
+        media = getattr(self.panel, 'image_annotation', None)
+        if media is not None and media.page is not None:
+            media.leave_board()
+            self.update()
             return
         operation = self._begin_teaching_operation("whiteboard.exited")
         self._cancel_smart_recognition(drop_pending=True)  # 退白板：放弃未触发的延迟识别
@@ -4805,7 +4677,7 @@ class DrawingCanvas(QMainWindow):
             panel.sync_settings_ui()
 
     def new_page(self):
-        if len(self.pages) >= MAX_PAGES:
+        if self.document_page_count() >= MAX_PAGES:
             if self.panel:
                 notify_user(self.panel, tr("page_list"), trf("page_limit", count=MAX_PAGES), level="warning")
             return False
@@ -4855,7 +4727,7 @@ class DrawingCanvas(QMainWindow):
         return True
 
     def duplicate_page(self, index=None, placement="after"):
-        if not self.whiteboard_mode or len(self.pages) >= MAX_PAGES:
+        if not self.whiteboard_mode or self.document_page_count() >= MAX_PAGES:
             return False
         index = self.current_page if index is None else index
         if not 0 <= index < len(self.pages) or placement not in ("after", "before", "first", "last"):
@@ -4953,6 +4825,8 @@ class DrawingCanvas(QMainWindow):
         self.update()
 
     def board_background(self):
+        if self.image_annotation_mode and self.image_items:
+            return QColor('#20242b')
         if not self.whiteboard_mode:
             return QColor(0, 0, 0, 1)
         return QColor("#f7f7f1") if self.board_style == "WHITE" else QColor("#254237")
@@ -5922,7 +5796,7 @@ class DrawingCanvas(QMainWindow):
         if self.draw_state != "PEN" or not self.smart_shapes_enabled:
             return
         if self._stroke_style != "pen":
-            return      # 智能图形只属于普通笔：书法字、虚线、箭头被「识别」成标准图形只会毁掉它
+            return      # 智能图形只属于软笔：书法字、虚线、箭头被「识别」成标准图形只会毁掉它
         if self._hold_progress:
             # 先按【旧】锚点擦掉上一个进度环，再挪锚点：顺序反了的话，旧位置那一圈
             # 不在任何失效区域内，会作为残影留在画布上。
@@ -6088,13 +5962,15 @@ class DrawingCanvas(QMainWindow):
         self._stroke_options = normalize_pen_options(self._stroke_style, self.pen_options.get(self._stroke_style))
         if self._stroke_style == "chalk":
             self._stroke_options["texture_version"] = 2
+        if self._stroke_style in ("brush", "fountain"):
+            self._stroke_options["ink_version"] = NIB_VERSION
         self._live_ink = None
         if self.draw_state == "PEN" and self._stroke_style in ("pen", "fountain", "brush"):
             if self._stroke_style != "pen" or self.speed_width_enabled:
+                zoom = self.board_view.zoom if self.board_view_active else 1.
                 self._live_ink = RealtimeStroke(pos, self.pen_width, self._stroke_style,
                     self._stroke_options, self.speed_width_enabled, self.current_pressure,
-                    self._ink_timestamp, self._speed_px_per_mm,
-                    .5 / self.board_view.zoom if self.board_view_active else .5)
+                    self._ink_timestamp, self._speed_px_per_mm / zoom, .5 / zoom)
                 # An immediate dot avoids waiting for the first move sample.
                 # The dot uses the starting width, and becomes the start cap.
                 width = round(self._live_ink.width, 3)
@@ -6159,6 +6035,16 @@ class DrawingCanvas(QMainWindow):
             segments = self.current_stroke_segments
             if not segments or segments[0]["id"] != stroke_id:
                 segments = [s for s in self.all_segments if s["id"] == stroke_id]
+            # A live nib previews a dot at press time. A writing exercise
+            # requires travel; tapping cannot consume a step or leave a mark
+            # in its private document. Ordinary drawing still commits dots.
+            if (operation is not None and self._live_ink is not None
+                    and self._live_ink.length == 0 and len(segments) == 1):
+                self._remove_provisional_segments(segments)
+                self.current_stroke_id = self._live_ink = self._mouse_stroke_since = None
+                self._mouse_stroke_device_type = None
+                self.current_stroke_segments = []
+                return True
             # Live ink is already visible and its tail has already been shaped.
             # Only styles adding new geometry on release need another ink pass.
             live_ink = self._live_ink is not None
@@ -6175,6 +6061,7 @@ class DrawingCanvas(QMainWindow):
             self.current_stroke_segments = []
             self._live_ink = None
             self._mouse_stroke_since = None
+            self._mouse_stroke_device_type = None
             if committed and self.panel is not None and self.draw_state == "PEN":
                 self.panel.handwriting_stroke_committed(stroke_id)
             events = getattr(self.panel, "teaching_events", None)
@@ -7293,6 +7180,9 @@ class DrawingCanvas(QMainWindow):
         if not samples:
             self.last_point = pos
             return
+        # A flick can narrow an already visible shoulder. Invalidate its old
+        # footprint too, including any old/new join at the stable boundary.
+        old = self.ink_dirty_rect(item[0] for item in live.tail)
         for x0, y0, x1, y1, w0, w1, start, end in samples:
             segment = self._append_live_segment(QPointF(x0, y0), QPointF(x1, y1), w0, w1)
             live.tail.append((segment, w0, w1, start, end))
@@ -7307,9 +7197,7 @@ class DrawingCanvas(QMainWindow):
         cache = self._stroke_geometry_cache
         if cache.source is self.all_segments:
             cache.refresh_ink(self.all_segments, changed, GROUPED_STYLES, self.segment_ink_radius)
-        # Existing tail widths grow monotonically; their new bounds already
-        # cover the old ink. Include the whole tail to cover changing joins.
-        dirty = self.ink_dirty_rect(changed)
+        dirty = old.united(self.ink_dirty_rect(changed))
         if not dirty.isEmpty():
             self.update(dirty.toAlignedRect())
         self._stroke_length = live.length
@@ -7411,11 +7299,11 @@ class DrawingCanvas(QMainWindow):
 
     @staticmethod
     def segment_ink_radius(seg):
+        if "ink" in seg:
+            return max(seg["ink"]) * .675
         style = seg.get("style")
         width = seg["pen"].widthF()
         options = seg.get("options", {})
-        if "ink" in seg:
-            return max(seg["ink"]) * .675
         if style == "calligraphy":
             return width * 1.25 * options.get("nib_aspect", 100) / 100.0 + max(1.0, width * 0.22) / 2.0
         return width * (options.get("glow_size", 300) / 200.0 if style == "neon" else 0.5)
@@ -7447,7 +7335,8 @@ class DrawingCanvas(QMainWindow):
             segment = command.segment
             style = segment.get("style")
             if ink is not None:
-                painter.fillPath(ink_outline(ink), segment["pen"].color())
+                path = self._stroke_geometry_cache.outline(command.ink_key, ink, ink_outline)
+                painter.fillPath(path, segment["pen"].color())
                 continue
             if command.path is None:
                 if style == "calligraphy":
@@ -7472,7 +7361,7 @@ class DrawingCanvas(QMainWindow):
                 painter.restore()
 
     def _draw_segments_uncached(self, painter, segments, clip=None):
-        """普通笔迹逐段绘制；荧光笔按整笔合成一条路径，避免重叠处叠色发黑。
+        """常规笔迹逐段绘制；荧光笔按整笔合成一条路径，避免重叠处叠色发黑。
 
         clip 非空时跳过区域外的段。荧光笔那条整笔路径仍然要完整拼出来（一笔的透明度
         必须一次性合成），只是最后判一下要不要画。
@@ -7933,6 +7822,25 @@ class DrawingCanvas(QMainWindow):
         width, height = self.text_content_size(item)
         return QRectF(0.0, 0.0, width + self.TEXT_PAD * 2, height + self.TEXT_PAD * 2)
 
+    def text_paint_bounds(self, item):
+        """Document bounds of painted text, including content beyond its saved box."""
+        rect = self.text_local_rect(item)
+        bleed = self.text_pen_bleed(item)
+        box = self.formula_box(item)
+        if box is not None:
+            content = QRectF(rect.left() + self.TEXT_PAD, rect.top() + self.TEXT_PAD,
+                             box.w, box.height)
+        else:
+            metrics = self.text_metrics(self.text_font(item))
+            content = QRectF()
+            y = rect.top() + self.TEXT_PAD + metrics.ascent()
+            for line in self.text_lines(item):
+                glyphs = metrics.boundingRect(line).translated(rect.left() + self.TEXT_PAD, y)
+                content = content.united(glyphs)
+                y += metrics.lineSpacing()
+        local = rect.united(content.adjusted(-bleed - 2, -bleed - 2, bleed + 2, bleed + 2))
+        return self.text_transform(item).mapRect(local)
+
     def draw_text_item(self, painter, item, editing=False):
         painter.save()
         painter.translate(item["pos"])
@@ -8118,10 +8026,11 @@ class DrawingCanvas(QMainWindow):
             for segment in segments:
                 line = segment["line"]
                 radius = self.segment_ink_radius(segment)
-                left = min(left, line.x1() - radius, line.x2() - radius)
-                right = max(right, line.x1() + radius, line.x2() + radius)
-                top = min(top, line.y1() - radius, line.y2() - radius)
-                bottom = max(bottom, line.y1() + radius, line.y2() + radius)
+                x1, y1, x2, y2 = line.x1(), line.y1(), line.x2(), line.y2()
+                left = min(left, x1 - radius, x2 - radius)
+                right = max(right, x1 + radius, x2 + radius)
+                top = min(top, y1 - radius, y2 - radius)
+                bottom = max(bottom, y1 + radius, y2 + radius)
             bounds = QRectF(left, top, right - left, bottom - top)
         for key, measure in (("shapes", self.shape_bounds), ("texts", self.text_bounds),
                              ("images", self.image_bounds)):
@@ -8786,11 +8695,64 @@ class DrawingCanvas(QMainWindow):
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(center, radius, radius)
 
+    def _paint_pan_preview(self, painter):
+        """Reuse one bounded, native-resolution frame during dense ink pans."""
+        if (not self.whiteboard_mode or not self.is_roaming or len(self.all_segments) < 2048
+                or len(self._board_gesture.ids) > 1 or self.background_template != "none"
+                or self.image_items or self.shape_items or self.text_items or self.aids
+                or getattr(self, '_teaching_ppt_background', None) is not None):
+            return False
+        view = self.board_view
+        dpr = self.devicePixelRatioF()
+        key = (self.content_revision, id(self.all_segments), len(self.all_segments),
+               self.board_style, self.size(), dpr, view.zoom)
+        # Round the preview translation only. The camera retains full precision.
+        pad = round(min(self.width(), self.height()) * dpr * .16)
+        if self._pan_frame is not None:
+            previous, x, y, image = self._pan_frame
+            dx, dy = round((view.x-x)*dpr), round((view.y-y)*dpr)
+            if previous != key or max(abs(dx), abs(dy)) > pad:
+                self._pan_frame = None
+        if self._pan_frame is None:
+            width = math.ceil(self.width()*dpr) + 2*pad
+            height = math.ceil(self.height()*dpr) + 2*pad
+            if width * height > 12_000_000:
+                return False
+            image = QImage(width, height, QImage.Format.Format_ARGB32_Premultiplied)
+            if image.isNull():
+                return False
+            image.setDevicePixelRatio(dpr)
+            image.fill(self.board_background())
+            frame = QPainter(image)
+            try:
+                frame.setRenderHints(painter.renderHints())
+                margin = pad/dpr
+                frame.translate(margin, margin)
+                frame.setWorldTransform(view.transform(), True)
+                bounds = QRectF(self.rect()).adjusted(-margin, -margin, margin, margin)
+                self.draw_segments(frame, self.all_segments, clip=view.document_rect(bounds))
+            finally:
+                frame.end()
+            self._pan_frame = key, view.x, view.y, image
+            dx = dy = 0
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+        painter.drawImage(QPointF((dx-pad)/dpr, (dy-pad)/dpr), image)
+        return True
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        # Reuse the full redraw on entering roam mode to prepare the first drag.
+        # A material grab only needs a small patch, never prime a frame for it.
+        preparing = self._prepare_pan_frame and not getattr(self, '_sampling_material', False)
+        if preparing:
+            self._prepare_pan_frame = False
+        if preparing or self._pan_point is not None or self._board_gesture.ids:
+            if self._paint_pan_preview(painter):
+                return
         # 只重画失效的那块。画布是全屏的，而打一个字只改一框：整屏填背景加逐个对象
         # 重绘实测 9.5ms/帧（白板模式），是每键耗时里最大的一项。裁剪之后 Qt 光栅化
         # 只处理这块，draw_content 里再按包围盒把画不到的对象跳过。
@@ -8914,6 +8876,11 @@ class DrawingCanvas(QMainWindow):
         if event.button() == Qt.MouseButton.LeftButton and not self._touch_synthesized(event):
             self.consume_page_pen_return()
         if not self.is_drawing_mode: return
+        if event.button() == Qt.MouseButton.LeftButton and not self._tablet_forwarding:
+            try:
+                self._mouse_stroke_device_type = event.pointingDevice().type()
+            except (AttributeError, RuntimeError):
+                self._mouse_stroke_device_type = QInputDevice.DeviceType.Mouse
         if self._touch_synthesized(event):
             return          # 多指已接管，这是 Windows 为主接触点补发的鼠标消息
         pos = self.to_document(event.position())
@@ -9233,24 +9200,64 @@ class DrawingCanvas(QMainWindow):
                     for position, segment in cache.indexed_segments(removed)]
             dirty = dirty.united(cache.remove_segments(
                 self.all_segments, removed, GROUPED_STYLES, self.segment_ink_radius))
+        objects_changed = False
         if self.eraser_type == "CIRCLE":
-            # 形状只删除「轮廓真正进入擦除圆内」的，而不是外接包围盒被覆盖到的——
-            # 后者会连空心矩形/圆等内部空白的图形一并删掉（见 _shape_outline_hit 注释）。
-            self.shape_items = [item for item in self.shape_items
-                                if not self._shape_outline_hit(px, py, item, r)]
-            self.text_items = [item for item in self.text_items if not self.text_bounds(item).contains(point)]
+            # Preserve list identity on blank samples. This avoids allocating
+            # replacement lists for every pointer event when nothing is hit.
+            shape_before = self.shape_items
+            kept_shape = None
+            for index, item in enumerate(shape_before):
+                if self._shape_outline_hit(px, py, item, r):
+                    if kept_shape is None:
+                        kept_shape = shape_before[:index]
+                    objects_changed = True
+                elif kept_shape is not None:
+                    kept_shape.append(item)
+            if kept_shape is not None:
+                self.shape_items = kept_shape
+
+            text_before = self.text_items
+            kept_text = None
+            for index, item in enumerate(text_before):
+                if self.text_bounds(item).contains(point):
+                    if kept_text is None:
+                        kept_text = text_before[:index]
+                    objects_changed = True
+                elif kept_text is not None:
+                    kept_text.append(item)
+            if kept_text is not None:
+                self.text_items = kept_text
+
             if not self.preserve_original_images:
-                self.image_items = [item for item in self.image_items if not self.image_bounds(item).contains(point)]
+                image_before = self.image_items
+                kept_image = None
+                for index, item in enumerate(image_before):
+                    if self.image_bounds(item).contains(point):
+                        if kept_image is None:
+                            kept_image = image_before[:index]
+                        objects_changed = True
+                    elif kept_image is not None:
+                        kept_image.append(item)
+                if kept_image is not None:
+                    self.image_items = kept_image
         else:
             hit_shape = next((item["id"] for item in self.shape_items
                               if self._shape_outline_hit(px, py, item, r)), None)
-            if hit_shape: self.shape_items = [item for item in self.shape_items if item["id"] != hit_shape]
-            hit_text = next((item["id"] for item in self.text_items if self.text_bounds(item).contains(point)), None)
-            if hit_text: self.text_items = [item for item in self.text_items if item["id"] != hit_text]
+            if hit_shape:
+                self.shape_items = [item for item in self.shape_items if item["id"] != hit_shape]
+                objects_changed = True
+            hit_text = next((item["id"] for item in self.text_items
+                             if self.text_bounds(item).contains(point)), None)
+            if hit_text:
+                self.text_items = [item for item in self.text_items if item["id"] != hit_text]
+                objects_changed = True
             if not self.preserve_original_images:
-                hit_image = next((item["id"] for item in self.image_items if self.image_bounds(item).contains(point)), None)
-                if hit_image: self.image_items = [item for item in self.image_items if item["id"] != hit_image]
-        if self.selected_ids:
+                hit_image = next((item["id"] for item in self.image_items
+                                  if self.image_bounds(item).contains(point)), None)
+                if hit_image:
+                    self.image_items = [item for item in self.image_items if item["id"] != hit_image]
+                    objects_changed = True
+        if self.selected_ids and (removed or objects_changed):
             alive = ({t["id"] for t in self.text_items}
                      | {s["id"] for s in self.shape_items}
                      | {i["id"] for i in self.image_items})
@@ -9262,7 +9269,7 @@ class DrawingCanvas(QMainWindow):
                 self.panel.position_selection_panel(self.selection_bounds())
         for previous, current, bounds, key, clone in zip(previous_items,
                 (self.shape_items, self.text_items, self.image_items),
-                (self.shape_bounds, self.text_bounds, self.image_bounds),
+                (self.shape_bounds, self.text_paint_bounds, self.image_bounds),
                 ("shapes", "texts", "images"),
                 (self.clone_shape, self.clone_text_item, self.clone_image)):
             if len(previous) != len(current):
@@ -9303,6 +9310,7 @@ class DrawingCanvas(QMainWindow):
             token, self._teaching_roam_action = self._teaching_roam_action, None
             try:
                 self._pan_point = None
+                self._end_pan_preview()
                 self.setCursor(Qt.CursorShape.OpenHandCursor)
                 event.accept()
                 finish_roam_action(self, token)
@@ -9425,13 +9433,19 @@ class DrawingCanvas(QMainWindow):
             elif kind in (QEvent.Type.Hide, QEvent.Type.WindowDeactivate, QEvent.Type.FocusOut):
                 palm.cancel()
         if kind in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd):
-            if self._handle_touch(ev):
+            if self._handle_touch(ev) or (palm is not None and palm.follow_primary(ev)):
                 ev.accept()
                 return True
             return False        # 不接受 → Qt 用主接触点合成鼠标事件，单指路径照旧
+        if kind in (QEvent.Type.Hide, QEvent.Type.TouchCancel):
+            if kind == QEvent.Type.Hide:
+                self._pan_frame = None
+            self._image_touch_navigation = False
+            self._image_first_contact = None
         if kind == QEvent.Type.TouchCancel:
             palm_owned = palm.cancel(sequence_ended=True) if palm is not None else False
             self._cancel_teaching_roam()
+            self._end_pan_preview()
             self._board_gesture.clear()
             self._pan_point = None
             if self.is_roaming:
@@ -9449,7 +9463,11 @@ class DrawingCanvas(QMainWindow):
         return super().event(ev)
 
     def _handle_touch(self, ev):
-        handled = self._dispatch_touch(ev)
+        if self.image_annotation_mode:
+            from image_annotation import handle_image_touch
+            handled = handle_image_touch(self, ev)
+        else:
+            handled = self._dispatch_touch(ev)
         if not handled:
             # 交回鼠标合成：本次触控序列由主接触点以鼠标事件驱动，
             # 必须放开 mouse 事件，否则单指书写会整个失灵。
@@ -9481,6 +9499,7 @@ class DrawingCanvas(QMainWindow):
                     observe_roam_touch(self, self._teaching_roam_action, active)
                 if ev.type() == QEvent.Type.TouchEnd:
                     self._board_gesture.clear()
+                    self._end_pan_preview()
                 if changed:
                     self.view_changed()
                 if ev.type() == QEvent.Type.TouchEnd:
@@ -9496,8 +9515,24 @@ class DrawingCanvas(QMainWindow):
             return True
         if not self.is_drawing_mode or self.draw_state not in self.TOUCH_TOOLS:
             return False
+        device_getter = getattr(ev, "pointingDevice", None)
+        if callable(device_getter):
+            try:
+                device = device_getter()
+                if device is not None and device.type() != QInputDevice.DeviceType.TouchScreen:
+                    return False
+            except (AttributeError, RuntimeError):
+                pass
         if not self.smart_multitouch_enabled:
             return False
+        if self.palm_eraser.pen_active and self.palm_eraser.preferences["enabled"]:
+            # Drain finger contacts while the stylus is active; do not synthesize ink.
+            self._touch_owns_input = True
+            return True
+        # Keep the first contact provisional while its area is still growing.
+        # Generic multitouch would otherwise commit it as ordinary handwriting.
+        if self.palm_eraser.follow_primary(ev):
+            return True
         points = ev.points()
         if not points:
             return False
@@ -9505,10 +9540,13 @@ class DrawingCanvas(QMainWindow):
         # 是不是本次触控的第一根手指画的」——是才丢，不能误伤之前用真鼠标画的。
         if ev.type() == QEvent.Type.TouchBegin and not self._pointer_slots:
             self._touch_sequence_since = time.perf_counter()
-        # 单指且没有其他手指在写：交给鼠标合成，走与 v5.1 完全相同的代码路径。
-        # 多指改造只在真的有第二根手指时才接管，单指书写的行为一字不变。
-        if len(points) < 2 and not self._pointer_slots:
-            return False
+            if not self._touch_owns_input:
+                # Retract a touchscreen-synthesized mouse lead before native
+                # pointer scope replaces the mouse stroke context.
+                self._discard_mouse_path_stroke(points)
+        # Capture the first contact immediately. Waiting for a second point can
+        # miss the first writer when Qt reports it as Stationary in a later frame.
+        # _touch_synthesized filters any duplicate legacy mouse stream.
         touched = False
         for point in points:
             key = point.id()
@@ -9535,6 +9573,28 @@ class DrawingCanvas(QMainWindow):
             if self.panel:
                 self.panel.heartbeat_refresh()
         return touched
+
+    def _discard_provisional_ink(self, fingers):
+        """Retract only uncommitted strokes belonging to the expanding patch."""
+        parts = []
+        for key, stroke_id in fingers.items():
+            slot = self._pointer_slots.get(key)
+            if slot is None or slot['current_stroke_id'] != stroke_id:
+                continue
+            with self._pointer_scope(key):
+                self._cancel_smart_recognition(drop_pending=True)
+                self._discard_teaching_operation(self._teaching_stroke_operation)
+                self._discard_teaching_recognition(self._take_teaching_recognition())
+                parts.extend(self.current_stroke_segments)
+            self._drop_pointer(key)
+        if parts:
+            self._remove_provisional_segments(parts)
+
+    def _remove_provisional_segments(self, parts):
+        cache = self._stroke_geometry_cache
+        cache.sync(self.all_segments, GROUPED_STYLES, self.segment_ink_radius)
+        dirty = cache.remove_segments(self.all_segments, parts, GROUPED_STYLES, self.segment_ink_radius)
+        self.update(dirty.toAlignedRect())
 
     def _discard_mouse_path_stroke(self, points=()):
         """多指接管的那一刻，丢掉主接触点在鼠标路径上刚起的那一笔。
@@ -9573,6 +9633,7 @@ class DrawingCanvas(QMainWindow):
         self._stroke_uses_delta = False
         self.pending_undo = None
         self._mouse_stroke_since = None
+        self._mouse_stroke_device_type = None
 
     def _mouse_stroke_belongs_to_touch(self, points=()):
         """鼠标路径上那一笔是不是本次触控序列的第一根手指画出来的？
@@ -9592,6 +9653,8 @@ class DrawingCanvas(QMainWindow):
         sequence = self._touch_sequence_since
         if started is None or sequence is None:
             return False
+        if self._mouse_stroke_device_type != QInputDevice.DeviceType.TouchScreen:
+            return False
         if started < sequence - self.TOUCH_MOUSE_LEAD_S:
             return False
         anchor = self.last_point
@@ -9608,11 +9671,7 @@ class DrawingCanvas(QMainWindow):
         return False
 
     def _touch_synthesized(self, event):
-        """这个鼠标事件是不是 Windows 为触控主接触点补发的？
-
-        只在多指已经接管时才拦：单指书写正是靠这套合成的鼠标事件驱动的，
-        无条件丢弃会让单指彻底画不出来。
-        """
+        """Identify platform mouse messages duplicated by native touch ownership."""
         if not self._tablet_forwarding:
             try:
                 device = event.pointingDevice()
@@ -9720,7 +9779,7 @@ class DrawingCanvas(QMainWindow):
         self.update()
 
     def wheelEvent(self, event):
-        if self.is_roaming:
+        if (self.is_roaming or self.image_annotation_mode and self.is_drawing_mode) and self.last_point is None and not self._pointer_slots:
             token = begin_roam_action(self, "zoom", "wheel", event.position())
             try:
                 delta = event.angleDelta().y() or event.pixelDelta().y()
@@ -10093,12 +10152,12 @@ class ControlPanel(QWidget):
             "button_hover": "#555555",
             "text": "#ffffff",
             "label": "#00cec9",
-            "hint": "#b2bec3",
+            "hint": "#c5d0d7",
             "accent": "#00cec9",
             "active_text": "#111111",
             "danger": "#c0392b",
             "mode": "#d63031",
-            "mode_off": "#636e72",
+            "mode_off": "#a5b3bd",
             "clear": "#fab1a0",
         },
         "light": {
@@ -10108,18 +10167,13 @@ class ControlPanel(QWidget):
             "button_hover": "#cfd8dc",
             "text": "#1f2933",
             "label": "#006d75",
-            "hint": "#52616b",
-            # 5.5.0 加深了一档（原 #00a8a8）。accent 在亮色主题里同时充当两种角色：
-            # 作背景时上面压白字（ActiveTool/IconBtnActive/按下态/菜单选中），
-            # 作文字时打在浅面板上（设置页分区标题、计时器大字、迷你计时器）。
-            # #00a8a8 两个方向都不够：白字压它 2.93:1，它当文字打在 #edf2f7 上只有
-            # 2.60:1，都在 WCAG AA 粗体档 3.0 以下。加深到 #009a9a 后分别是
-            # 3.45:1 和 3.06:1，色相不变，只是深一点。
-            "accent": "#009a9a",
+            "hint": "#41515e",
+            # Accent text and selected white captions must both remain readable.
+            "accent": "#00757a",
             "active_text": "#ffffff",
             "danger": "#d63031",
-            "mode": "#e17055",
-            "mode_off": "#95a5a6",
+            "mode": "#a84430",
+            "mode_off": "#61717b",
             "clear": "#c0392b",
         },
     }
@@ -10304,6 +10358,8 @@ class ControlPanel(QWidget):
         self.toolbar_material = "frost"
         self.geometry_lab = None
         self.geometry_window = None
+        self.media_window = None
+        self.image_annotation = None
         self.dual_board_window = None
         self.submenu_animations_enabled = True
         self.calculator_history_retention = "session"
@@ -10320,6 +10376,8 @@ class ControlPanel(QWidget):
         self.update_source = "github"
         self.whiteboard_auto_pen = True
         self.infinite_whiteboard = True
+        self.auto_dock_controls = True
+        self.auto_dock_edge = "left"
         self.page_copy_placement = "after"
         self.preserve_original_images = True
         self.autosave_interval_seconds = AUTOSAVE_INTERVAL
@@ -10369,7 +10427,7 @@ class ControlPanel(QWidget):
         self._menu_anchor = None        # 当前子菜单对齐到哪个主栏按钮
         self._toolbar_detached = False
         self._toolbar_saved_pos = None
-        self.last_annotate_tool = "PEN" # 主栏「批注」回到哪支笔：记住上次选的普通笔/荧光笔/激光笔
+        self.last_annotate_tool = "PEN" # 主栏「批注」回到哪支笔：记住上次选的软笔/荧光笔/激光笔
         self.calc_panel = None
         self.roster_panel = None
         self.exit_requested.connect(QApplication.quit)
@@ -10432,7 +10490,9 @@ class ControlPanel(QWidget):
         btn_row = QHBoxLayout(); btn_row.setSpacing(2)
         self.btn_undo = QPushButton(tr("undo")); self.btn_undo.setObjectName("HistoryBtn"); self.btn_undo.clicked.connect(self.undo); self.btn_undo.setEnabled(False); btn_row.addWidget(self.btn_undo)
         self.btn_redo = QPushButton(tr("redo")); self.btn_redo.setObjectName("HistoryBtn"); self.btn_redo.clicked.connect(self.redo); self.btn_redo.setEnabled(False); btn_row.addWidget(self.btn_redo)
-        self.btn_clear = QPushButton(tr("clear")); self.btn_clear.setObjectName("HistoryBtn"); self.btn_clear.clicked.connect(self.clear); btn_row.addWidget(self.btn_clear)
+        self.btn_clear = QPushButton(tr("clear")); self.btn_clear.setObjectName("HistoryBtn"); btn_row.addWidget(self.btn_clear)
+        from image_annotation import ClearButtonGesture
+        self._clear_gesture = ClearButtonGesture(self, self.btn_clear)
         self.toolbar_layout.addLayout(btn_row)
 
         self.btn_whiteboard = QPushButton(tr("whiteboard")); self.btn_whiteboard.clicked.connect(self.toggle_whiteboard); self.toolbar_layout.addWidget(self.btn_whiteboard)
@@ -10750,6 +10810,7 @@ class ControlPanel(QWidget):
         # can restore its children's previously polished colours in Qt.
         self._apply_color_scheme_controls()
         stylesheet = f"""
+            QWidget {{ font-family: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"; font-size: 12px; }}
             QWidget#MainFrame {{ background-color: {t["frame"]}; border-radius: {rad["frame"]}px; border: 2px solid {border}; }}
             /* 普通按钮恢复紧凑高度：min-height 会和上下 padding【相加】，之前写成
                min-height:38 + padding:16 + margin:2，实际每颗按钮至少 56px，竖栏因此
@@ -10770,12 +10831,12 @@ class ControlPanel(QWidget):
             QPushButton#IconBtn {{ min-width: {TOUCH_MIN_BUTTON}px; max-width: {TOUCH_MIN_BUTTON}px; min-height: {TOUCH_MIN_BUTTON}px; max-height: {TOUCH_MIN_BUTTON}px; padding: 0px; margin: 1px; }}
             QPushButton#IconBtnActive {{ min-width: {TOUCH_MIN_BUTTON}px; max-width: {TOUCH_MIN_BUTTON}px; min-height: {TOUCH_MIN_BUTTON}px; max-height: {TOUCH_MIN_BUTTON}px; padding: 0px; margin: 1px; background-color: {t["accent"]}; }}
             QCheckBox {{ color: {t["text"]}; background: transparent; spacing: 6px; padding: 4px 0px; }}
-            QLabel {{ color: {t["text"]}; font-size: 11px; padding: 2px; }}
+            QLabel {{ color: {t["text"]}; font-size: 12px; padding: 2px; }}
             QLabel#TimerDisplay {{ font-size: 26px; font-weight: bold; color: {t["accent"]}; font-family: Consolas, "Microsoft YaHei"; padding: 2px 6px; }}
             QLabel#MiniTimer {{ background-color: {t["frame"]}; border: 2px solid {t["accent"]}; border-radius: {rad["mini"]}px; font-size: 20px; font-weight: bold; color: {t["accent"]}; font-family: Consolas, "Microsoft YaHei"; padding: 5px 16px; }}
             QLabel#SettingsSection {{ color: {t["accent"]}; font-size: 12px; font-weight: bold; padding: 6px 2px 2px 2px; }}
-            QLabel#SettingsHint {{ color: {t["hint"]}; font-size: 10px; padding: 0px 2px 4px 2px; }}
-            QWidget#SettingsWindow QLabel {{ color: {t["text"]}; font-size: 12px; }}
+            QLabel#SettingsHint {{ color: {t["hint"]}; font-size: 12px; font-weight: 500; padding: 0px 2px 4px 2px; }}
+            QWidget#SettingsWindow QLabel {{ color: {t["text"]}; font-size: 13px; }}
             QTreeWidget#SettingsCategories {{ background: {t["frame"]}; color: {t["text"]}; border: none; font-size: 12px; }}
             QTreeWidget#SettingsCategories::item {{ min-height: 22px; padding: 4px 2px; border-radius: {rad["item"]}px; }}
             QTreeWidget#SettingsCategories::item:hover {{ background: {t["button_hover"]}; }}
@@ -10788,19 +10849,19 @@ class ControlPanel(QWidget):
             QToolButton#SettingsRailButton:checked {{ background-color: {t["accent"]}; color: {t["active_text"]}; border-left: 3px solid {t["active_text"]}; }}
             QWidget#SettingsContent QLabel,
             QWidget#SettingsContent QCheckBox,
-            QWidget#SettingsContent QRadioButton {{ color: {t["text"]}; font-size: 12px; }}
+            QWidget#SettingsContent QRadioButton {{ color: {t["text"]}; font-size: 13px; }}
             QWidget#SettingsContent QPushButton,
             QWidget#SettingsContent QToolButton,
             QWidget#SettingsContent QComboBox,
             QWidget#SettingsContent QSpinBox,
             QWidget#SettingsContent QLineEdit,
-            QWidget#SettingsContent QTextBrowser {{ font-size: 12px; }}
+            QWidget#SettingsContent QTextBrowser {{ font-size: 13px; }}
             QWidget#SettingsContent QLabel#SettingsSection {{
-                color: {t["text"]}; font-size: 12px; font-weight: bold;
+                color: {t["text"]}; font-size: 13px; font-weight: bold;
                 padding: 12px 2px 4px 2px;
             }}
             QWidget#SettingsContent QLabel#SettingsHint {{
-                color: {t["text"]}; font-size: 12px; padding: 0px 2px 4px 2px;
+                color: {t["text"]}; font-size: 13px; padding: 0px 2px 4px 2px;
             }}
             QWidget#GeometryLab QLabel {{ color: {t["text"]}; font-size: 12px; }}
             QWidget#GeometryLab QWidget#GeometryControlsPage {{ background-color: {t["panel"]}; }}
@@ -10874,12 +10935,16 @@ class ControlPanel(QWidget):
             self.ppt.apply_theme()
         # repaint_ui_icons below also applies the split-window theme.
         if hasattr(self, "btn_clear"):
-            self.btn_clear.setStyleSheet(f"color: {t['clear']};")
+            apply_theme_stylesheet(
+                self.btn_clear,
+                f"QPushButton {{ color: {t['clear']}; }} "
+                f"QPushButton:pressed {{ color: {t['active_text']}; }}")
         if hasattr(self, "btn_theme"):
             # Light mode → offer dark; dark mode → offer light.
             self.btn_theme.setText(tr("dark_theme") if self.theme_name == "light" else tr("light_theme"))
         if hasattr(self, "btn_exit"):
-            self.btn_exit.setStyleSheet(f"background-color: {t['danger']}; color: {t.get('on_danger', 'white')};")
+            apply_theme_stylesheet(
+                self.btn_exit, f"background-color: {t['danger']}; color: {t.get('on_danger', 'white')};")
         self._apply_mode_button_theme()
         # 旋转按钮已移除
         self.repaint_ui_icons(relayout=relayout)
@@ -10892,7 +10957,9 @@ class ControlPanel(QWidget):
         return f"""
             QFrame#MainFrame {{ border: 2px solid {t['border']}; }}
             QPushButton#LogoButton {{ border-color: {t['border']}; }}
-            QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit {{ border-color: {t['border']}; }}
+            QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QTextEdit, QPlainTextEdit {{
+                border-color: {t['border']}; placeholder-text-color: {t['hint']};
+            }}
             QComboBox QAbstractItemView {{ border-color: {t['border']}; }}
             QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{ border-color: {t['focus']}; }}
             QToolButton#IconBtn:hover {{ background-color: {t['hover']}; }}
@@ -10912,10 +10979,10 @@ class ControlPanel(QWidget):
         toolbar = getattr(self, "toolbar_window", None)
         logo = getattr(self, "logo_window", None)
         if logo is not None:
-            logo.logo_btn.setStyleSheet(self.color_scheme_stylesheet() + "QPushButton#LogoButton { background: transparent; }")
+            apply_theme_stylesheet(logo.logo_btn, self.color_scheme_stylesheet() + "QPushButton#LogoButton { background: transparent; }")
         if toolbar is not None:
             # Child QSS survives ToolbarWindow's internal size/theme reapplication.
-            toolbar.main_frame.setStyleSheet(self.color_scheme_stylesheet() + "QFrame#MainFrame { background: transparent; } QToolButton#IconBtn { background: transparent; }")
+            apply_theme_stylesheet(toolbar.main_frame, self.color_scheme_stylesheet() + "QFrame#MainFrame { background: transparent; } QToolButton#IconBtn { background: transparent; }")
         for window in windows:
             if window is None:
                 continue
@@ -10924,6 +10991,13 @@ class ControlPanel(QWidget):
                 window.setPalette(palette)
             for combo in window.findChildren(QComboBox):
                 apply_combo_theme(combo, self.theme)
+            # Give editors an explicit opaque placeholder color as well as the
+            # inherited window palette; Qt otherwise applies its translucent
+            # platform default and can make small hints difficult to read.
+            for widget_type in (QLineEdit, QTextEdit, QPlainTextEdit, QDoubleSpinBox):
+                for widget in window.findChildren(widget_type):
+                    if widget.palette() != palette:
+                        widget.setPalette(palette)
             for button in window.findChildren(QPushButton) + window.findChildren(QToolButton):
                 ring = getattr(button, "_color_scheme_focus_ring", None)
                 if ring is None and self.color_scheme != "classic":
@@ -10945,7 +11019,7 @@ class ControlPanel(QWidget):
         t = self.theme
         enabled = self.canvas is None or self.canvas.is_drawing_mode
         if self.color_scheme == "classic":
-            background, foreground = t['mode'] if enabled else t['mode_off'], "white"
+            background, foreground = (t["mode"], "white") if enabled else (t["button"], t["text"])
         else:
             background = t['selected'] if enabled else t['button']
             foreground = t['on_selected'] if enabled else t['text']
@@ -10975,7 +11049,7 @@ class ControlPanel(QWidget):
     # 白板控制区在图标树里只留白/黑板切换，正常按钮大小。
     # 翻页、新页、页码在右下角的跑道条上，不进主栏。
     ICON_WB_ACTIONS = (
-        ("board_style", "whiteboard", "board",     "toggle_board_style",    "btn_board_style"),
+        ("board_style", "board",      "board",     "toggle_board_style",    "btn_board_style"),
     )
 
     def _make_logo_icon(self, size=32):
@@ -11014,6 +11088,7 @@ class ControlPanel(QWidget):
         else:
             logo.move(new_toolbar_pos.x() - logo.width() - gap, new_toolbar_pos.y())
         self._reposition_toolbar_next_to_logo(point=new_toolbar_pos)
+        self._remember_auto_dock_edge()
         rail = getattr(self, "page_rail", None)
         if rail is not None and rail.isVisible():
             self._position_page_rail()
@@ -11043,6 +11118,7 @@ class ControlPanel(QWidget):
                 logo.x(), logo.y(), logo.width(), logo.height(),
                 toolbar_windows._available_rect(logo))
             logo.move(x, y)
+        self._remember_auto_dock_edge(new_logo_pos)
         rail = getattr(self, "page_rail", None)
         if rail is not None and rail.isVisible():
             self._position_page_rail()
@@ -11121,6 +11197,8 @@ class ControlPanel(QWidget):
             if hasattr(self, "lifecycle"):
                 self.lifecycle.state = LifecycleState.SHOWING
         self._sync_split_geometry()
+        if not self._toolbar_collapsed and self.auto_dock_controls:
+            self._dock_main_controls()
 
     def build_icon_frame(self):
         """兼容旧代码路径：不再使用，保留空实现"""
@@ -11147,7 +11225,10 @@ class ControlPanel(QWidget):
 
             # 连接处理器
             handler = getattr(self, handler_name, None)
-            if handler:
+            if key == 'clear':
+                from image_annotation import ClearButtonGesture
+                self._icon_clear_gesture = ClearButtonGesture(self, btn)
+            elif handler:
                 btn.clicked.connect(handler)
 
             self.icon_buttons[key] = btn
@@ -11218,6 +11299,49 @@ class ControlPanel(QWidget):
         if rail is not None and rail.isVisible():
             self._position_page_rail()
 
+    def _dock_main_controls(self):
+        """Center the attached controls on the orientation's preferred screen edge."""
+        if not getattr(self, "auto_dock_controls", True):
+            return False
+        logo = getattr(self, "logo_window", None)
+        toolbar = getattr(self, "toolbar_window", None)
+        if logo is None or toolbar is None:
+            return False
+
+        # Resolve sizes and work-area/full-screen bounds after the current layout.
+        self._sync_split_geometry()
+        from toolbar_placement import dock_positions, normalize_dock_edge
+        edge = getattr(self, "auto_dock_edge", "left")
+        if self.orientation == "portrait":
+            edge = normalize_dock_edge(edge, self.orientation)
+            self.auto_dock_edge = edge
+        elif edge not in ("left", "right"):
+            edge = "left"
+        area = toolbar_windows._available_rect(logo)
+        logo_pos, toolbar_pos = dock_positions(
+            area, self.orientation, edge, logo.size(), toolbar.size(),
+            toolbar_windows.LOGO_GAP, toolbar_visible=not self._toolbar_collapsed)
+        logo.move(logo_pos)
+        if not self._toolbar_collapsed:
+            toolbar.move(toolbar_pos)
+        self._sync_split_geometry()
+        return True
+
+    def _remember_auto_dock_edge(self, logo_pos=None):
+        """Remember the requested left/right dock for portrait or landscape."""
+        if not hasattr(self, "logo_window"):
+            return
+        logo = self.logo_window
+        pos = logo.pos() if logo_pos is None else logo_pos
+        center = QPoint(pos.x() + logo.width() // 2, pos.y() + logo.height() // 2)
+        area = toolbar_windows._available_rect(logo, point=center)
+        self.auto_dock_edge = "right" if center.x() >= area.center().x() else "left"
+        combo = getattr(self, "auto_dock_edge_combo", None)
+        if combo is not None:
+            blocked = combo.blockSignals(True)
+            combo.setCurrentIndex(combo.findData(self.auto_dock_edge))
+            combo.blockSignals(blocked)
+
     def _relayout_icon_frame(self, orientation):
         """分体设计：重新布局独立的工具栏窗口"""
         if hasattr(self, 'toolbar_window') and self.toolbar_window:
@@ -11246,11 +11370,14 @@ class ControlPanel(QWidget):
             name = btn.property("icon_name")
             if name:
                 if self.color_scheme == "classic":
-                    btn.setIcon(_make_toolbar_icon(name, self.theme["text"], ICON_GLYPH))
+                    spec = (name, self.theme["text"], ICON_GLYPH)
+                    if spec != getattr(btn, "_ui_icon_spec", None):
+                        btn.setIcon(_make_toolbar_icon(name, self.theme["text"], ICON_GLYPH))
+                        btn._ui_icon_spec = spec
                 else:
                     self._sync_scheme_button_icon(btn, name, ICON_GLYPH)
         # 「批注」按钮带颜色点，上面按名字重画会把它抹掉，强制补回来
-        self.refresh_annotate_badge(force=True)
+        self.refresh_annotate_badge(force=False)
 
         # 同时更新工具栏窗口的样式，并重新按内容收紧（圆角/主题不改按钮尺寸，但
         # 语言切换会改文案长度，按钮宽度跟着最长文案走）
@@ -11324,8 +11451,20 @@ class ControlPanel(QWidget):
             self.refresh_annotate_badge()
         # 鼠标模式只保留基础入口；进入批注后恢复完整工具集。
         if layout_changed and self.ui_mode == "icon" and hasattr(self, "toolbar_window"):
+            # A profile change can resize the group. Preserve an existing dock,
+            # but never let a heartbeat undo a manual drag.
+            keep_docked = False
+            if self.auto_dock_controls and self.toolbar_window.isVisible():
+                from toolbar_placement import dock_positions
+                logo, toolbar = self.logo_window, self.toolbar_window
+                keep_docked = (logo.pos(), toolbar.pos()) == dock_positions(
+                    toolbar_windows._available_rect(logo), self.orientation,
+                    self.auto_dock_edge, logo.size(), toolbar.size(), toolbar_windows.LOGO_GAP)
             self.toolbar_window.refresh_layout()
-            self._sync_split_geometry()
+            if keep_docked:
+                self._dock_main_controls()
+            else:
+                self._sync_split_geometry()
         page_btn = buttons.get("pages")
         if page_btn is not None and getattr(self, "page_label", None) is not None:
             label = self.page_label.text().strip()
@@ -11383,6 +11522,8 @@ class ControlPanel(QWidget):
             # at its stale constructor position and then jumps it beside LOGO.
             self.sync_icon_buttons()
             self._sync_split_geometry()
+            if self.auto_dock_controls:
+                self._dock_main_controls()
             self.logo_window.show()
             self.toolbar_window.show()
             # 刚 show() 出来的窗口还没进 owner 链，先钉到画布之上，别等心跳
@@ -11404,6 +11545,7 @@ class ControlPanel(QWidget):
         从左到右是新页（+）、上页（箭头下带文字）、当前页/总页数、下页（箭头下带文字）。
         它是独立的置顶窗口，不进主栏，所以进白板不会把工具栏撑高、压住 LOGO。
         """
+        from ui_icons import make_ui_icon
         self.page_rail = QWidget()
         self.page_rail.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
@@ -11436,12 +11578,14 @@ class ControlPanel(QWidget):
         self.rail_next.clicked.connect(lambda: self.switch_whiteboard_page(1))
         for button in (self.rail_new, self.rail_prev, self.rail_count, self.rail_next):
             row.addWidget(button)
-        self.rail_dual = QToolButton()
+        self.rail_dual = QToolButton(self.page_rail)
         self.rail_dual.setObjectName('PageRailEnd')
-        self.rail_dual.setText(tr("dual_entry"))
+        self.rail_dual.setText("")
         self.rail_dual.setAccessibleName(tr("dual_title"))
         self.rail_dual.setToolTip(tr("dual_title"))
-        self.rail_dual.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self.rail_dual.setIcon(make_ui_icon("dual", self.theme["text"], ICON_GLYPH))
+        self.rail_dual.setIconSize(QSize(ICON_GLYPH, ICON_GLYPH))
+        self.rail_dual.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         self.rail_dual.clicked.connect(self.open_dual_board)
         # Each student's existing whiteboard/close button returns to the host.
         self.rail_dual.setVisible(not self.runtime_context.embedded)
@@ -11544,6 +11688,7 @@ class ControlPanel(QWidget):
         self.rail_next.setEnabled(True)
         self.rail_prev.setStyleSheet(f"color: {muted if first else ink};")
         self.rail_next.setStyleSheet(f"color: {muted if last else ink};")
+        self.rail_dual.setIcon(make_ui_icon("dual", ink, ICON_GLYPH))
         self.rail_prev.setIcon(make_ui_icon("page_prev", muted if first else arrow, 16))
         self.rail_next.setIcon(make_ui_icon("page_next", muted if last else arrow, 16))
         self.rail_prev.setIconSize(QSize(16, 16))
@@ -11789,7 +11934,11 @@ class ControlPanel(QWidget):
     def update_whiteboard_ui(self):
         if not self.canvas:
             return
-        self.btn_mode.setText(tr("canvas_roam" if self.canvas.board_view_active else "mouse"))
+        tip = tr('media_clear_hint') if self.canvas.image_annotation_mode else tr('clear')
+        self.btn_clear.setToolTip(tip)
+        if 'clear' in self.icon_buttons:
+            self.icon_buttons['clear'].setToolTip(tip)
+        self.btn_mode.setText(tr("canvas_roam" if self.canvas.whiteboard_mode and self.canvas.board_view_active else "mouse"))
         if hasattr(self, "btn_view_home"):
             self.btn_view_home.setEnabled(self.canvas.board_view_active)
             self.btn_view_fit.setEnabled(self.canvas.board_view_active)
@@ -11811,7 +11960,8 @@ class ControlPanel(QWidget):
             self.rail_count.setText(f"{current}/{total}")
             self._apply_page_rail_style()
             foreground = not hasattr(self, "lifecycle") or self.lifecycle.state not in (LifecycleState.HIDDEN, LifecycleState.QUITTING)
-            if self.canvas.whiteboard_mode and foreground:
+            dual_active = self.dual_board_window is not None and self.dual_board_window.isVisible()
+            if self.canvas.whiteboard_mode and foreground and not dual_active:
                 self.page_rail.show()
                 self._position_page_rail()
                 mark_tool_window(int(self.page_rail.winId()))
@@ -11827,6 +11977,10 @@ class ControlPanel(QWidget):
                 self.dual_board_window.hide()
         self.sync_icon_buttons()
         self.refresh_page_thumbnails()
+        # Imports and classroom integrations can change boards without the toolbar button.
+        if getattr(self, '_last_board_mode', False) != self.canvas.whiteboard_mode:
+            self._last_board_mode = self.canvas.whiteboard_mode
+            self._dock_main_controls()
 
     def toggle_whiteboard(self):
         previous = self.canvas.whiteboard_mode
@@ -11872,6 +12026,9 @@ class ControlPanel(QWidget):
             before_content = ([serialize_page(page) for page in self.canvas.document_pages()]
                               if operation is not None else None)
             box = QMessageBox(self.thumbnail_panel)
+            # The synchronous Show handler must preserve the same Qt owner
+            # as the explicit raise below, including during a nested modal loop.
+            box._keep_qt_owner = True
             box.setWindowTitle(tr("delete_page"))
             box.setTextFormat(Qt.TextFormat.PlainText)
             box.setText(trf("delete_named_page_confirm", name=page_name))
@@ -12071,18 +12228,32 @@ class ControlPanel(QWidget):
         self.draw_sub_layout.addWidget(self.pen_palette)
         self.color_preview = QWidget(); self.color_preview.setFixedHeight(6); self.draw_sub_layout.addWidget(self.color_preview)
 
-        # 粗细调节 (滑轨+箭头回归)
         self.label_w = QLabel(trf("width_value", value=4))
         self.label_w.setStyleSheet("font-weight: bold;")
         self.draw_sub_layout.addWidget(self.label_w)
         self.pen_width_row = QWidget()
-        s_row = QHBoxLayout(self.pen_width_row); s_row.setSpacing(2)
-        s_row.setContentsMargins(0, 0, 0, 0)
-        btn_d = QPushButton("▼"); btn_d.setObjectName("ArrowBtn"); btn_d.clicked.connect(lambda: self.pen_slider.setValue(self.pen_slider.value()-1))
-        self.pen_slider = QSlider(Qt.Orientation.Horizontal); self.pen_slider.setRange(1, 40); self.pen_slider.setValue(4); self.pen_slider.setFixedWidth(80)
+        width_layout = QHBoxLayout(self.pen_width_row)
+        width_layout.setSpacing(4)
+        width_layout.setContentsMargins(0, 0, 0, 0)
+        self.pen_slider = QSlider(Qt.Orientation.Horizontal)
+        self.pen_slider.setRange(1, 40)
+        self.pen_slider.setValue(4)
+        self.pen_slider.setMinimumWidth(80)
         self.pen_slider.valueChanged.connect(self.on_pen_slider_changed)
-        btn_u = QPushButton("▲"); btn_u.setObjectName("ArrowBtn"); btn_u.clicked.connect(lambda: self.pen_slider.setValue(self.pen_slider.value()+1))
-        s_row.addWidget(btn_d); s_row.addWidget(self.pen_slider); s_row.addWidget(btn_u); self.draw_sub_layout.addWidget(self.pen_width_row)
+        width_layout.addWidget(self.pen_slider, 1, Qt.AlignmentFlag.AlignVCenter)
+
+        arrows = QVBoxLayout()
+        arrows.setSpacing(2)
+        increase = QPushButton("▲")
+        increase.setObjectName("ArrowBtn")
+        increase.clicked.connect(lambda: self.pen_slider.setValue(self.pen_slider.value() + 1))
+        decrease = QPushButton("▼")
+        decrease.setObjectName("ArrowBtn")
+        decrease.clicked.connect(lambda: self.pen_slider.setValue(self.pen_slider.value() - 1))
+        arrows.addWidget(increase)
+        arrows.addWidget(decrease)
+        width_layout.addLayout(arrows)
+        self.draw_sub_layout.addWidget(self.pen_width_row)
 
         # 书法笔专属：笔尖角度。其余笔形下整行隐藏，不占面板高度。
         self.nib_label = QLabel(trf("nib_angle_value", value=45))
@@ -12327,6 +12498,7 @@ class ControlPanel(QWidget):
     def setup_tools_sub(self):
         self.tools_sub_layout.addWidget(QLabel(tr("tools")))
         items = [
+            (tr("camera_entry"), self.open_document_camera),
             (tr("geometry_title"), self.open_geometry_lab),
             (tr("calculator"), self.open_calculator),
             (tr("roster"), self.open_roster_panel),
@@ -12335,7 +12507,7 @@ class ControlPanel(QWidget):
             (tr("timer"), self.handle_timer_click),
             (tr("magnifier"), self.handle_magnifier_click),
             (tr("spotlight"), self.handle_spotlight_click),
-            ("添加背景", self.open_background_picker),
+            (tr("background_add"), self.open_background_picker),
         ]
         self.tool_menu_buttons = {}
         for label, handler in items:
@@ -12359,6 +12531,28 @@ class ControlPanel(QWidget):
                 LOGGER.warning("Offline teaching resources are unavailable")
                 return None
         return self.teaching_coordinator
+
+    def _ensure_image_annotation(self):
+        if self.image_annotation is None:
+            from image_annotation import ImageAnnotation
+            self.image_annotation = ImageAnnotation(self)
+        return self.image_annotation
+
+    def open_document_camera(self):
+        if (self.canvas is None or self.runtime_context.paths.practice or self.runtime_context.embedded
+                or self._teaching_suspended or not self.runtime_context.ui_active):
+            return False
+        if not self.classisland.authorize('annotation'):
+            return False
+        self.show_only_sub(None)
+        from media_workspace import DocumentCameraControls
+        if self.media_window is None or sip.isdeleted(self.media_window):
+            self.media_window = DocumentCameraControls(self)
+            self.lifecycle.register_tool_window(self.media_window)
+        self.media_window.show()
+        self.raise_floating(self.media_window)
+        self.media_window.refresh_devices()
+        return True
 
     def open_geometry_lab(self):
         from geometry_lab import GeometryLab
@@ -12403,8 +12597,10 @@ class ControlPanel(QWidget):
                 self.lifecycle.register_tool_window(self.dual_board_window)
                 if practice is not None:
                     practice.attach(self.dual_board_window)
-            area = self.screen_geometry(self.canvas) or QApplication.primaryScreen().availableGeometry()
-            self.dual_board_window.setGeometry(area.adjusted(4,4,-4,-4))
+            screen = self.target_screen()
+            if screen is not None:
+                # The board fills the display, including the taskbar's reserved area.
+                self.dual_board_window.setGeometry(screen.geometry())
             self.dual_board_window.show()
             self.raise_floating(self.dual_board_window)
         return True
@@ -12982,9 +13178,9 @@ class ControlPanel(QWidget):
         self.btn_more.setToolTip(tr("more_tip"))
         self.btn_more.clicked.connect(self.open_more_menu)
         squares.addWidget(self.btn_more)
-        self.btn_recognize = QPushButton("识"); self.btn_recognize.setObjectName("SquareBtn")
-        self.btn_recognize.setAccessibleName("识别所选手写笔迹")
-        self.btn_recognize.setToolTip("识别所选笔迹；安装与启用请到设置 → 手写识别")
+        self.btn_recognize = QPushButton(tr('ocr_short')); self.btn_recognize.setObjectName("SquareBtn")
+        self.btn_recognize.setAccessibleName(tr('ocr_selection'))
+        self.btn_recognize.setToolTip(tr('ocr_selection_hint'))
         self.btn_recognize.clicked.connect(self.open_handwriting_ocr)
         self.btn_recognize.setEnabled(False)
         squares.addWidget(self.btn_recognize)
@@ -13422,7 +13618,7 @@ class ControlPanel(QWidget):
             self._laser_fade.stop()
 
     def update_annotate_buttons(self):
-        """高亮当前批注子工具（普通笔/荧光笔/激光笔）。"""
+        """高亮当前批注子工具（软笔/荧光笔/激光笔）。"""
         if not hasattr(self, "btn_ann_pen") or not self.canvas:
             return
         state = self.canvas.draw_state
@@ -13441,7 +13637,7 @@ class ControlPanel(QWidget):
         self.refresh_annotate_badge()
 
     def handle_annotate_click(self):
-        """主栏「批注」：始终先出 普通笔/荧光笔/激光笔 三选一。
+        """主栏「批注」：始终先出 软笔/荧光笔/激光笔 三选一。
 
         - 已打开三选一 → 关闭
         - 正在看某工具设置面板 → 回到三选一（方便切换荧光笔/激光笔）
@@ -14117,13 +14313,19 @@ class ControlPanel(QWidget):
     def set_drawing_mode(self, enabled):
         if enabled and not self.classisland.authorize("annotation"):
             return False
+        if self.image_annotation is not None and self.image_annotation.live and enabled:
+            return False
         cv = self.canvas
         if not cv:
             return
         cv.cancel_page_pen_return()
         cv._cancel_teaching_roam()
+        cv._end_pan_preview()
+        cv._prepare_pan_frame = False
         cv._pan_point = None
         cv._board_gesture.clear()
+        cv._image_touch_navigation = False
+        cv._image_first_contact = None
         if cv.is_drawing_mode == enabled:
             self.sync_canvas_input_mode()
             self.sync_icon_buttons()
@@ -14135,6 +14337,7 @@ class ControlPanel(QWidget):
                 cv.end_text_edit()
             self.close_text_input()
         cv.is_drawing_mode = enabled
+        cv._prepare_pan_frame = cv.is_roaming and len(cv.all_segments) >= 2048
         if enabled:
             # Mouse mode retains draw_state; resuming it is still pen re-entry.
             self.apply_current_pen_default()
@@ -14160,7 +14363,7 @@ class ControlPanel(QWidget):
         # 白板/批注切换不会触发 Windows 分层窗口重新合成。
         cv.show()
         self.sync_canvas_input_mode()
-        self.btn_mode.setText(tr("canvas_roam" if cv.board_view_active else "mouse"))
+        self.btn_mode.setText(tr("canvas_roam" if cv.whiteboard_mode and cv.board_view_active else "mouse"))
         self._apply_mode_button_theme()
         self.apply_window_opacity()
         track_event("mode_changed", drawing_mode=enabled)
@@ -14337,6 +14540,8 @@ class ControlPanel(QWidget):
             self.position_menu_panel()
         # 竖版 150 宽 ↔ 横版几百宽，尺寸变化比换 UI 模式还大，开着的设置页必须重新让位
         self.reposition_settings_panel()
+        if self.auto_dock_controls:
+            self._dock_main_controls()
         track_event("orientation_set", orientation=orientation)
         self.heartbeat_refresh()
 
@@ -14433,9 +14638,18 @@ class ControlPanel(QWidget):
         self.btn_redo.setEnabled(bool(self.canvas.redo_stack))
         self.sync_icon_buttons()      # 可用性变了，图标树跟上
 
+    def remove_image_background(self):
+        if not self.classisland.authorize('annotation'):
+            return False
+        media = self.image_annotation
+        return media.remove_background() if media is not None else False
+
     def clear(self):
         if not self.classisland.authorize("annotation"):
             return
+        if self.image_annotation is not None and self.image_annotation.live:
+            return
+        self.canvas.finish_active_ink()
         images = () if self.canvas.preserve_original_images else self.canvas.image_items
         count = sum(len(items) for items in (self.canvas.all_segments, self.canvas.text_items,
                                             self.canvas.shape_items, images))
@@ -14484,23 +14698,8 @@ class ControlPanel(QWidget):
         lifecycle = getattr(self, "lifecycle", None)
         if lifecycle is not None and lifecycle.state in (LifecycleState.HIDDEN, LifecycleState.QUITTING):
             return
-        ppt = getattr(self, "ppt", None)
-        floatings = teaching_floating_windows(self) + (list(ppt.layer_windows) if ppt is not None else []) + [
-            w for w in (
-                getattr(self, "menu_panel", None),
-                getattr(self, "select_panel", None),
-                getattr(self, "mini_timer", None),
-                getattr(self, "thumbnail_panel", None),
-                getattr(self, "page_rail", None),
-                getattr(self, "calc_panel", None),
-                getattr(self, "roster_panel", None),
-                getattr(self, "text_panel", None),
-                getattr(self, "settings_panel", None),
-                getattr(self, "toolbar_window", None),
-                getattr(self, "logo_window", None),
-            ) if w is not None
-        ]
         try:
+            floatings = self.floating_stack()
             owner = int(self.canvas.winId())
             self.sync_canvas_input_mode()
             panel_hwnd = int(self.winId())
@@ -14508,8 +14707,6 @@ class ControlPanel(QWidget):
             key = (owner, panel_hwnd) + floating_hwnds
             if key != getattr(self, "_bound_key", None):
                 set_window_owner(panel_hwnd, owner)
-                for hwnd in floating_hwnds:
-                    set_window_owner(hwnd, owner)
                 self.chain_floating_owners()
                 # 每个句柄都按工具窗处理：Qt 的 Tool 标志在窗口重建后会丢，
                 # 丢了的那扇就会自己占一个任务栏图标。
@@ -14665,6 +14862,29 @@ class ControlPanel(QWidget):
         if panel is not None and panel.isVisible():
             self.place_settings_panel()
 
+    def set_auto_dock_controls(self, enabled, *, persist=True):
+        self.auto_dock_controls = enabled if isinstance(enabled, bool) else True
+        if self.auto_dock_controls:
+            self._dock_main_controls()
+        if getattr(self, "auto_dock_checkbox", None) is not None:
+            blocked = self.auto_dock_checkbox.blockSignals(True)
+            self.auto_dock_checkbox.setChecked(self.auto_dock_controls)
+            self.auto_dock_checkbox.blockSignals(blocked)
+        if persist:
+            self.save_settings()
+
+    def set_auto_dock_edge(self, edge, *, persist=True):
+        self.auto_dock_edge = edge if edge in ("left", "right") else "left"
+        combo = getattr(self, "auto_dock_edge_combo", None)
+        if combo is not None:
+            blocked = combo.blockSignals(True)
+            combo.setCurrentIndex(combo.findData(self.auto_dock_edge))
+            combo.blockSignals(blocked)
+        if self.auto_dock_controls:
+            self._dock_main_controls()
+        if persist:
+            self.save_settings()
+
     def set_toolbar_layout(self, value, *, persist=True):
         from toolbar_layout import normalize_layout
         self.toolbar_button_layout = normalize_layout(value)
@@ -14706,11 +14926,6 @@ class ControlPanel(QWidget):
             nonlocal form
             form = navigation.add_page(key, tr(title_key), tr(group_key))
 
-        def section(key):
-            label = QLabel(tr(key))
-            label.setObjectName("SettingsSection")
-            form.addWidget(label)
-
         def hint(text):
             label = QLabel(text)
             label.setObjectName("SettingsHint")
@@ -14731,7 +14946,6 @@ class ControlPanel(QWidget):
         form.addWidget(self.release_notice)
 
         # ---------- 外观 ----------
-        section("settings_general")
         language_label = QLabel(tr("interface_language"))
         form.addWidget(language_label)
         self.language_combo = QComboBox()
@@ -14755,7 +14969,6 @@ class ControlPanel(QWidget):
         form.addWidget(self.ui_scale_slider)
         self.interface_restart_hint = hint(tr("interface_restart_hint"))
         page("appearance", "settings_appearance", "settings_group_interface")
-        section("settings_appearance")
         form.addWidget(self.btn_theme)          # 主题按钮从主栏搬到这里
         self.btn_theme.show()
         self.color_scheme_label = QLabel(tr("color_scheme"))
@@ -14790,7 +15003,6 @@ class ControlPanel(QWidget):
         self.ui_opacity_slider.setValue(self.ui_opacity)
         self.ui_opacity_slider.valueChanged.connect(self.set_ui_opacity)
         form.addWidget(self.ui_opacity_slider)
-        hint(tr("opacity_hint"))
 
         from toolbar_materials import MaterialSettings
         self.material_settings = MaterialSettings(inner)
@@ -14802,7 +15014,6 @@ class ControlPanel(QWidget):
         self.submenu_animation_checkbox.setChecked(self.submenu_animations_enabled)
         self.submenu_animation_checkbox.toggled.connect(self.set_submenu_animations_enabled)
         form.addWidget(self.submenu_animation_checkbox)
-        hint(tr("submenu_animations_hint"))
 
         self.radius_value_label = QLabel(trf("radius_value", value=self.ui_radius))
         form.addWidget(self.radius_value_label)
@@ -14814,7 +15025,6 @@ class ControlPanel(QWidget):
 
         # ---------- 主面板 ----------
         page("toolbar", "settings_panel_group", "settings_group_interface")
-        section("settings_panel_group")
         orient_row = QHBoxLayout(); orient_row.setSpacing(3)
         self.btn_orient_portrait = QPushButton(tr("orient_portrait"))
         self.btn_orient_portrait.clicked.connect(lambda: self._set_orientation_from_settings("portrait"))
@@ -14823,18 +15033,30 @@ class ControlPanel(QWidget):
         orient_row.addWidget(self.btn_orient_portrait)
         orient_row.addWidget(self.btn_orient_landscape)
         form.addLayout(orient_row)
+        self.auto_dock_checkbox = QCheckBox(tr("auto_dock_controls"))
+        self.auto_dock_checkbox.setChecked(self.auto_dock_controls)
+        self.auto_dock_checkbox.toggled.connect(self.set_auto_dock_controls)
+        form.addWidget(self.auto_dock_checkbox)
+        dock_side_row = QHBoxLayout()
+        self.auto_dock_edge_label = QLabel(tr("auto_dock_side"))
+        self.auto_dock_edge_combo = QComboBox()
+        self.auto_dock_edge_combo.addItem(tr("auto_dock_left"), "left")
+        self.auto_dock_edge_combo.addItem(tr("auto_dock_right"), "right")
+        self.auto_dock_edge_combo.setCurrentIndex(self.auto_dock_edge_combo.findData(self.auto_dock_edge))
+        self.auto_dock_edge_combo.currentIndexChanged.connect(
+            lambda index: self.set_auto_dock_edge(self.auto_dock_edge_combo.itemData(index)))
+        dock_side_row.addWidget(self.auto_dock_edge_label)
+        dock_side_row.addWidget(self.auto_dock_edge_combo, 1)
+        form.addLayout(dock_side_row)
         self.btn_toolbar_editor = QPushButton(tr('toolbar_editor_title'))
         self.btn_toolbar_editor.clicked.connect(self.open_toolbar_editor)
         form.addWidget(self.btn_toolbar_editor)
-        hint(tr('toolbar_profiles_hint'))
 
         page("canvas", "canvas_navigation", "settings_group_writing")
-        section("canvas_navigation")
         self.infinite_checkbox = QCheckBox(tr("canvas_infinite"))
         self.infinite_checkbox.setChecked(self.infinite_whiteboard)
         self.infinite_checkbox.toggled.connect(self.set_infinite_whiteboard)
         form.addWidget(self.infinite_checkbox)
-        hint(tr("canvas_infinite_hint"))
         self.btn_view_home = QPushButton(tr("canvas_home"))
         self.btn_view_home.clicked.connect(lambda: self.canvas.reset_board_view())
         form.addWidget(self.btn_view_home)
@@ -14844,12 +15066,10 @@ class ControlPanel(QWidget):
 
         # ---------- 绘制 ----------
         page("drawing", "settings_drawing", "settings_group_writing")
-        section("settings_drawing")
         self.auto_pen_checkbox = QCheckBox(tr("page_pen_return"))
         self.auto_pen_checkbox.setChecked(self.whiteboard_auto_pen)
         self.auto_pen_checkbox.toggled.connect(self.set_whiteboard_auto_pen)
         form.addWidget(self.auto_pen_checkbox)
-        hint(tr("page_pen_return_hint"))
         self.btn_settings_smart = QPushButton(tr("smart_shapes_on"))
         self.btn_settings_smart.clicked.connect(self.toggle_smart_shapes)
         form.addWidget(self.btn_settings_smart)
@@ -14867,12 +15087,10 @@ class ControlPanel(QWidget):
         self.palm_eraser_settings.changed.connect(self.set_palm_eraser_preferences)
         form.addWidget(self.palm_eraser_settings)
         page("pens", "settings_pen_defaults", "settings_group_writing")
-        section("settings_pen_defaults")
         self.pen_defaults_checkbox = QCheckBox(tr("pen_defaults_enabled"))
         self.pen_defaults_checkbox.setChecked(self.pen_defaults_enabled)
         self.pen_defaults_checkbox.toggled.connect(self.set_pen_defaults_enabled)
         form.addWidget(self.pen_defaults_checkbox)
-        hint(tr("pen_defaults_hint"))
         self.pen_defaults_editor = PenDefaultsEditor(
             PEN_STYLES, PEN_STYLE_OPTIONS, self.pen_defaults, self.canvas, translate=tr)
         self.pen_defaults_editor.preset_saved.connect(self.save_pen_default)
@@ -14880,7 +15098,6 @@ class ControlPanel(QWidget):
         form.addWidget(self.pen_defaults_editor)
 
         page("storage", "data_health", "settings_group_system")
-        section("data_health")
         self.data_health_label = QLabel(self.health_banner.summary())
         self.data_health_label.setWordWrap(True)
         self.data_health_label.setAccessibleName(self.health_banner.summary())
@@ -14906,7 +15123,6 @@ class ControlPanel(QWidget):
         form.addWidget(self.handwriting_settings_widget)
 
         page("document", "settings_document", "settings_group_classroom")
-        section("settings_document")
         self.document_preferences = DocumentPreferences(self)
         form.addWidget(self.document_preferences)
         self.never_prompt_recovery_checkbox = QCheckBox(tr("never_prompt_autosave_recovery"))
@@ -14917,7 +15133,6 @@ class ControlPanel(QWidget):
 
         # ---------- 计算器 ----------
         page("calculator", "calculator_settings", "settings_group_writing")
-        section("calculator_settings")
         self.calculator_history_retention_label = QLabel(tr("calculator_history_retention"))
         form.addWidget(self.calculator_history_retention_label)
         self.calculator_history_retention_combo = QComboBox()
@@ -14933,18 +15148,14 @@ class ControlPanel(QWidget):
             lambda _index: self.set_calculator_history_retention(
                 self.calculator_history_retention_combo.currentData()))
         form.addWidget(self.calculator_history_retention_combo)
-        hint(tr("calculator_history_retention_hint"))
 
         # ---------- 系统 ----------
         page("startup", "settings_startup", "settings_group_system")
-        section("settings_startup")
         self.btn_autostart = QPushButton(tr("autostart_off"))
         self.btn_autostart.clicked.connect(self.toggle_autostart)
         form.addWidget(self.btn_autostart)
-        hint(tr("autostart_hint"))
 
         page("updates", "settings_updates", "settings_group_system")
-        section("settings_updates")
         self.btn_update_toggle = QPushButton(tr("update_check_off"))
         self.btn_update_toggle.clicked.connect(self.toggle_update_check)
         form.addWidget(self.btn_update_toggle)
@@ -14987,11 +15198,9 @@ class ControlPanel(QWidget):
         self._sync_release_notes()
         if getattr(self, "_update_download_active", False):
             self._on_update_progress(*getattr(self, "_update_download_progress", (0, 0)))
-        hint(tr("update_hint"))
 
         # ---------- 关于 ----------
         page("about", "settings_about", "settings_group_system")
-        section("settings_about")
         about = QLabel(trf("about_version", value=APP_VERSION))
         about.setWordWrap(True)
         form.addWidget(about)
@@ -15085,6 +15294,15 @@ class ControlPanel(QWidget):
         # UI模式已统一为图标式，不再需要同步UI模式按钮状态
         mark(self.btn_orient_portrait, self.orientation == "portrait")
         mark(self.btn_orient_landscape, self.orientation == "landscape")
+        if hasattr(self, "auto_dock_checkbox"):
+            blocked = self.auto_dock_checkbox.blockSignals(True)
+            self.auto_dock_checkbox.setChecked(self.auto_dock_controls)
+            self.auto_dock_checkbox.blockSignals(blocked)
+        if hasattr(self, "auto_dock_edge_combo"):
+            blocked = self.auto_dock_edge_combo.blockSignals(True)
+            self.auto_dock_edge_combo.setCurrentIndex(
+                self.auto_dock_edge_combo.findData(self.auto_dock_edge))
+            self.auto_dock_edge_combo.blockSignals(blocked)
 
         for slider, value in ((self.ui_opacity_slider, self.ui_opacity),
                               (self.ui_scale_slider, self.ui_scale_percent),
@@ -15728,7 +15946,7 @@ class ControlPanel(QWidget):
         if persist:
             self.save_settings()
 
-    _FLOATING_TOOL_NAMES = ('geometry_window', 'dual_board_window', 'settings_panel', 'calc_panel', 'roster_panel',
+    _FLOATING_TOOL_NAMES = ('media_window', 'geometry_window', 'dual_board_window', 'settings_panel', 'calc_panel', 'roster_panel',
                             'thumbnail_panel', 'mini_timer')
 
     def _promote_floating_tool(self, widget):
@@ -15780,7 +15998,22 @@ class ControlPanel(QWidget):
         dual = getattr(self, "dual_board_window", None)
         if dual is not None and dual.isVisible():
             order = dual.floating_windows() + order
-        return list(dict.fromkeys(w for w in teaching + order if w is not None and w.isVisible()))
+        stack = list(dict.fromkeys(w for w in teaching + order
+                                   if w is not None and not sip.isdeleted(w) and w.isVisible()))
+        # A reused modal may have registered before a newer modeless tool.
+        # Its descendants (menus and nested dialogs) must remain above it.
+        modal = QApplication.activeModalWidget()
+        if modal in stack:
+            def belongs_to_modal(window):
+                current = window
+                while current is not None:
+                    if current is modal:
+                        return True
+                    current = current.parentWidget()
+                return False
+            active = [window for window in stack if belongs_to_modal(window)]
+            stack = active + [window for window in stack if window not in active]
+        return stack
 
     def restack_floatings(self):
         """把浮窗按 floating_stack() 的顺序显式排成一条链。
@@ -15809,6 +16042,10 @@ class ControlPanel(QWidget):
             stack = canvas_owned_windows(self, self.floating_stack())
             if not stack:
                 return
+            # Reverse all previous owner links before building the new order.
+            # Otherwise promoting a former owner can create a native cycle.
+            for window in stack:
+                set_window_owner(int(window.winId()), int(self.canvas.winId()))
             for upper, lower in zip(stack, stack[1:]):
                 set_window_owner(int(upper.winId()), int(lower.winId()))
             # 链尾（主面板）仍归属画布，否则整条链会脱离画布、被普通窗口盖住。
@@ -15842,6 +16079,8 @@ class ControlPanel(QWidget):
     def pause_callbacks(self):
         """暂停所有会重新显示界面的心跳和定时器（进入后台隐藏时调用）"""
         self._stop_submenu_animations(hide_overlay=True, snap_open=False)
+        if self.media_window is not None and not sip.isdeleted(self.media_window):
+            self.media_window.stop_live()
         if hasattr(self, 'timer'):
             self.timer.stop()
         if hasattr(self, 'autosave_timer'):
@@ -16168,6 +16407,8 @@ class ControlPanel(QWidget):
             "notice_state": normalize_notice_state(self.notice_state),
             "whiteboard_auto_pen": bool(self.whiteboard_auto_pen),
             "infinite_whiteboard": self.infinite_whiteboard,
+            "auto_dock_controls": bool(self.auto_dock_controls),
+            "auto_dock_edge": self.auto_dock_edge if self.auto_dock_edge in ("left", "right") else "left",
             "autosave_interval_seconds": self.autosave_interval_seconds,
             "page_copy_placement": self.page_copy_placement,
             "preserve_original_images": self.preserve_original_images,
@@ -16390,6 +16631,8 @@ class ControlPanel(QWidget):
         default_settings["color_scheme"] = "classic"
         default_settings.update(language="auto", ui_scale_percent=100,
                                 preserve_original_images=True,
+                                auto_dock_controls=True,
+                                auto_dock_edge="left",
                                 never_prompt_autosave_recovery=False,
                                 submenu_animations_enabled=True,
                                 calculator_history_retention="session",
@@ -16458,6 +16701,10 @@ class ControlPanel(QWidget):
         self.notice_state = normalize_notice_state(settings.get("notice_state"))
         self.whiteboard_auto_pen = settings.get("whiteboard_auto_pen") if isinstance(settings.get("whiteboard_auto_pen"), bool) else True
         self.infinite_whiteboard = settings.get("infinite_whiteboard", True) is not False
+        dock_enabled = settings.get("auto_dock_controls", True)
+        self.auto_dock_controls = dock_enabled if isinstance(dock_enabled, bool) else True
+        dock_edge = settings.get("auto_dock_edge")
+        self.auto_dock_edge = dock_edge if dock_edge in ("left", "right") else "left"
         self.pen_defaults_enabled = settings.get("pen_defaults_enabled") if isinstance(settings.get("pen_defaults_enabled"), bool) else False
         self.pen_defaults = normalize_presets(settings.get("pen_defaults"), PEN_STYLES, PEN_STYLE_OPTIONS)
         remembered = settings.get("last_annotate_tool")
@@ -16682,6 +16929,8 @@ class ControlPanel(QWidget):
         """Compare revisions first, snapshot on the GUI thread, write off-thread."""
         if not self.canvas or self._autosave_stopping:
             return
+        if self.image_annotation is not None and self.image_annotation.live:
+            return  # Camera frames are transient; no autosave until frozen.
         self._poll_autosave()
         if self._autosave_future is not None:
             return  # One in-flight snapshot, never an unbounded queue of pages.
@@ -16701,7 +16950,7 @@ class ControlPanel(QWidget):
                 filepath = os.path.join(AUTOSAVE_DIR, f"autosave_{timestamp}_{suffix}.json.gz")
                 suffix += 1
             data = make_project_data(
-                pages=pages, current_page=self.canvas.current_page,
+                pages=pages, current_page=self.canvas.document_current_page(),
                 whiteboard_mode=self.canvas.whiteboard_mode,
                 board_style=self.canvas.board_style, app_version=APP_VERSION,
                 kind=AUTOSAVE_KIND,
@@ -16805,7 +17054,8 @@ class ControlPanel(QWidget):
         pages_data = data.get("pages") or []
         if not pages_data:
             return False
-        pages = [deserialize_page(page) for page in pages_data]
+        data = normalize_project_data(data)
+        pages = [deserialize_page(page) for page in data['pages']]
         board_style = data.get("board_style")
         if board_style in ("WHITE", "BLACK"):
             cv.board_style = board_style
@@ -16814,11 +17064,8 @@ class ControlPanel(QWidget):
         cv._cancel_all_pointers()
         cv._cancel_smart_recognition(drop_pending=True)
         cv.flush_pending_snapshot()
-        cv.whiteboard_mode = bool(data.get("whiteboard_mode"))
-        cv.pages = pages
-        cv.current_page = current
+        cv.restore_document_pages(pages, current, bool(data.get('whiteboard_mode')))
         cv._serialized_page_cache.clear()
-        cv.load_page(pages[current])
         self.project_path = None
         self.project_dirty = True
         self._saved_document_signature = None
@@ -17016,7 +17263,7 @@ class ControlPanel(QWidget):
         """抓取当前画布所在屏幕（含已画好的批注），抓取前把面板/浮窗藏起来避免入镜。"""
         self._stop_submenu_animations(hide_overlay=True, snap_open=True)
         if not self.runtime_context.desktop_capture:
-            return self.canvas.render_page_pixmap(self.canvas.capture_page(), self.canvas.size())
+            return self.canvas.render_page_pixmap(self.canvas.live_page(), self.canvas.size())
         select_visible = self.select_panel.isVisible()
         menu_visible = self.menu_panel.isVisible()
         mini_visible = self.mini_timer.isVisible()
@@ -17144,6 +17391,8 @@ class ControlPanel(QWidget):
     def _save_project_operation(self, path=None, events=None, operation=None):
         if not self.canvas:
             return False
+        if self.media_window is not None and not sip.isdeleted(self.media_window):
+            self.media_window.stop_live()
         previous_path = self.project_path
         modified_before = self.has_unsaved_changes() if operation is not None else False
         if path is None:
@@ -17162,8 +17411,8 @@ class ControlPanel(QWidget):
         try:
             path = runtime_file_path(path, write=True)
             pages = self.canvas.serialized_document_pages()
-            data = make_project_data(pages=pages, current_page=self.canvas.current_page, whiteboard_mode=self.canvas.whiteboard_mode, board_style=self.canvas.board_style, app_version=APP_VERSION, metadata={"title": os.path.basename(path)})
-            atomic_write_project(path, data)
+            data = make_project_data(pages=pages, current_page=self.canvas.document_current_page(), whiteboard_mode=self.canvas.whiteboard_mode, board_style=self.canvas.board_style, app_version=APP_VERSION, metadata={"title": os.path.basename(path)})
+            atomic_write_generated_project(path, data)
             self.project_path = path
             if getattr(self, "runtime_context", RUNTIME_CONTEXT).paths.practice:
                 self._teaching_last_saved_project = path
@@ -17325,6 +17574,7 @@ class ControlPanel(QWidget):
         self._document_transition_active = True
         try:
             path = runtime_file_path(path)
+            before = os.stat(path) if confirm_unsaved else None
             data = normalize_project_data(read_json_maybe_gz(path), kind=PROJECT_KIND)
             pages = [deserialize_page(page) for page in data["pages"]]
             if getattr(self, "teaching_events", None) is not None:
@@ -17333,23 +17583,22 @@ class ControlPanel(QWidget):
                 return False, "cancelled", {}
             # The unsaved prompt may have just written this selected project.
             # Apply that committed version rather than the pre-prompt snapshot.
-            if confirm_unsaved and self.project_path is not None and Path(path) == Path(self.project_path):
+            if before is not None and self.project_path is not None and Path(path) == Path(self.project_path):
                 path = runtime_file_path(path)
-                data = normalize_project_data(read_json_maybe_gz(path), kind=PROJECT_KIND)
-                pages = [deserialize_page(page) for page in data["pages"]]
+                after = os.stat(path)
+                if (not os.path.samestat(before, after) or before.st_size != after.st_size
+                        or before.st_mtime_ns != after.st_mtime_ns):
+                    data = normalize_project_data(read_json_maybe_gz(path), kind=PROJECT_KIND)
+                    pages = [deserialize_page(page) for page in data["pages"]]
             saved = getattr(self, "_teaching_last_saved_project", None)
             reopened_saved = saved is not None and Path(path) == Path(saved)
             cv = self.canvas
             cv._cancel_all_pointers()
             cv._cancel_smart_recognition(drop_pending=True)
             cv.flush_pending_snapshot()
-            cv.whiteboard_mode = bool(data["whiteboard_mode"])
             cv.board_style = data["board_style"]
-            cv.pages = pages
-            cv.current_page = data["current_page"]
+            cv.restore_document_pages(pages, data['current_page'], bool(data['whiteboard_mode']))
             cv._serialized_page_cache.clear()
-            cv.load_page(pages[cv.current_page])
-            cv.reset_history()
             self.project_path = path
             self.project_dirty = False
             self._saved_document_signature = cv.document_signature()
@@ -17430,6 +17679,8 @@ class ControlPanel(QWidget):
                 else:
                     raise RuntimeError(f"Page {idx + 1}: null rendering")
             return rendered
+        if cv.image_annotation_mode:
+            return [cv.render_page_pixmap(cv.live_page(), cv.size())]
         return [self.grab_screen()]
 
     @staticmethod
@@ -17648,7 +17899,12 @@ class ControlPanel(QWidget):
             cv = self.canvas
             # Snapshot runtime pages, not their bitmaps. The application-modal
             # progress dialog prevents editing while each page is painted.
-            pages = cv.document_pages() if cv.whiteboard_mode else [None]
+            if cv.whiteboard_mode:
+                pages = cv.snapshot_document_pages()
+            elif cv.image_annotation_mode:
+                pages = [cv.capture_page()]
+            else:
+                pages = [None]
             size = cv.size()
             if size.width() < 2 or size.height() < 2:
                 screen = self.target_screen()
@@ -18306,7 +18562,7 @@ class ControlPanel(QWidget):
                 history, translate=tr, event_callback=self._calculator_event,
                 angle_mode=self.calculator_angle_mode,
                 initial_mode=self.calculator_last_mode,
-                decimal_separator=',' if i18n.CURRENT in ('fr', 'es', 'de', 'ru') else '.',
+                decimal_separator='.',
                 touch_button_size=TOUCH_MIN_BUTTON,
             )
             self.calculator_scroll = QScrollArea()
@@ -18904,7 +19160,11 @@ class ControlPanel(QWidget):
             # 某些插件会忽略 setScaledSize；解码后再守一次边界，绝不把超限图放进撤销栈。
             image = image.scaled(target, Qt.AspectRatioMode.KeepAspectRatio,
                                  Qt.TransformationMode.SmoothTransformation)
-        return self.insert_image_pixmap(QPixmap.fromImage(image))
+        pixmap = QPixmap.fromImage(image)
+        context = getattr(self, 'runtime_context', None)
+        if (context is not None and not context.paths.practice and not context.embedded):
+            return self._ensure_image_annotation().adopt(pixmap)
+        return self.insert_image_pixmap(pixmap)
 
     def insert_image_pixmap(self, pixmap, pos=None, *, record_undo=True, finalize=True):
         """插入一张位图；批量调用可延迟撤销、页面保存和 UI 刷新。"""
@@ -18969,9 +19229,15 @@ class ControlPanel(QWidget):
             if error != QPdfDocument.Error.None_:
                 raise ValueError(str(error) or tr("import_failed"))
             cv = self.canvas
-            existing = cv.document_pages()
+            if self.image_annotation is not None and self.image_annotation.page is not None:
+                self.image_annotation.stash()
+                if cv.whiteboard_mode:
+                    cv.save_current_page()
+                existing = list(cv.pages)
+            else:
+                existing = cv.document_pages()
             total = document.pageCount()
-            count = min(total, self.MAX_PDF_PAGES, MAX_PAGES - len(existing))
+            count = min(total, self.MAX_PDF_PAGES, MAX_PAGES - cv.document_page_count())
             if count <= 0:
                 raise ValueError(trf("page_limit", count=MAX_PAGES))
             if count < total:
@@ -19119,6 +19385,17 @@ if __name__ == "__main__":
         # windows without entering the event loop or showing recovery dialogs.
         pnl.apply_theme()
         pnl.load_settings()
+        # Exercise the camera binding and the visible media entrypoint without
+        # enumerating devices, opening a camera, or touching a real screen.
+        if app.platformName() == 'offscreen':
+            from PyQt6.QtMultimedia import QVideoFrame
+            sample = QImage(48, 32, QImage.Format.Format_RGB32)
+            sample.fill(QColor('white'))
+            decoded = QVideoFrame(sample).toImage()
+            assert not decoded.isNull()
+            assert pnl._ensure_image_annotation().adopt(QPixmap.fromImage(decoded)) is not None
+            assert cvs.image_annotation_mode and not cvs.whiteboard_mode
+            assert cvs.undo() and not cvs.image_items
         if getattr(pnl, "listener", None) is not None:
             pnl.listener.stop()
         # close() can only hide these windows. This branch has no event loop or

@@ -4,9 +4,11 @@
 
 MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课堂工具。它可以覆盖在课件、浏览器或桌面应用之上书写，也可以切换到多页白板完成板书、导入素材和导出课程结果。
 
-当前版本 **v6.5.0-beta.1** 已在 GitHub 和 GitCode 作为预览版发布。想请大家在常用的教学屏上试一试：**工具栏看不看得清、笔触顺不顺、手掌擦准不准**。在设置里选择任一更新来源和 **预览版** 即可检查更新，也可以从 [GitHub 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1)或 [GitCode 发布列表](https://gitcode.com/wcr20140908/MyScreenDraw/releases)下载。两平台附件字节一致，试用步骤和反馈重点见 [Beta 1 试用指南](docs/beta1-tryout.md)。
+当前版本 **v6.5.0-beta.2**（预览版）重点改进图片批注、双人白板、三语界面和笔触。图片直接成为普通全屏批注页的底图，与笔迹一起缩放、平移；单击清屏清批注，长按删底图，白板往返保留内容。粗细按钮右侧上下排列，两块双人画布铺到屏幕底边。详见[Beta 2 发布说明](release-notes-v6.5.0-beta.2.md)和[试用指南](docs/beta2-tryout.md)。
 
-手掌擦和双人白板各有一节练习，在 **工具 → 软件使用教学 → 功能实操**。练习不改原板书。实际使用双人白板时，从白板右下角点「双人」。其余新功能（立体几何、ClassIsland 联动等）见 [6.5.0 开发记录](docs/development-6.5.0.md)。
+在设置里选择 **预览版** 和任一更新来源，或从 [GitHub Beta 2](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.2)与 [GitCode 发布列表](https://gitcode.com/wcr20140908/MyScreenDraw/releases)下载。两平台使用同一 ZIP、SHA-256 和 Ed25519 更新描述文件；包摘要与验收结果见[Beta 2 发布记录](docs/beta2-publication-2026-12-20.md)。界面支持简体中文、繁体中文和英文。
+
+手掌擦和双人白板各有一节练习，在 **工具 → 软件使用教学 → 功能实操**。练习使用独立板书。实际使用双人白板时，从白板右下角点「双人」。展台与图片操作见[Beta 2 操作说明](docs/beta2-media-preview.md)。
 
 最新正式版 **v6.4.0** 已发布到 GitHub 和 GitCode，以下下载仍为正式版。新增功能与操作见 [6.4.0 发布说明](release-notes-v6.4.0.md)。两平台提供相同 ZIP、SHA-256 和 Ed25519 更新描述文件，公开下载已核对一致。
 
@@ -21,7 +23,7 @@ MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课�
 
 ## 下载与安装
 
-**Beta 1 试用版：** [GitHub 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) · [GitHub Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip) · [GitCode Windows x64 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.5.0-beta.1/attach_files/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip/download) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip.sha256)。下方是最新正式版的下载与安装说明。
+**Beta 2 试用版：** [GitHub 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.2) · [GitHub Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.2/MyScreenDraw-v6.5.0-beta.2-windows-x64.zip) · [GitCode Windows x64 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.5.0-beta.2/attach_files/MyScreenDraw-v6.5.0-beta.2-windows-x64.zip/download) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.2/MyScreenDraw-v6.5.0-beta.2-windows-x64.zip.sha256)。下方是最新正式版的下载与安装说明。
 
 - [GitHub v6.4.0 发布页](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
 - [GitHub Windows x64 便携 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip)
@@ -36,11 +38,12 @@ MyScreenDraw 是面向 Windows 教室触控大屏的开源批注、白板和课�
 
 ## 快速上手
 
-- 选择“批注”后，可在当前屏幕上使用普通笔、钢笔、毛笔、书法笔、铅笔、蜡笔、粉笔、霓虹笔、虚线笔、彩虹笔、箭头笔、荧光笔和激光笔。
+- 在当前开发版中，选择 **批注 → 软笔** 即可书写。在 **设置 → 绘制** 中开启“笔速影响粗细”后，写得越快，线条越细；关闭后等宽书写。颜色和粗细可在 **设置 → 画笔预设 → 软笔** 中保存。
+- “批注”还提供钢笔、毛笔、书法笔、铅笔、蜡笔、粉笔、霓虹笔、虚线笔、彩虹笔、箭头笔、荧光笔和激光笔。
 - 切换到白板可管理多页内容、黑白板样式和无限白板视图，并导出 PNG、PDF、SVG 或 EPS。
 - 文件工具支持保存和打开项目、导入图片或 PDF；项目文件会保存页面、笔迹、文本、公式、视图和内嵌素材。
 - 课堂工具包括直尺、三角板、量角器、随机点名、计时器、放大镜、聚光灯和多模式计算器。
-- 内置教学中心提供离线练习；它与普通课堂工作分开运行，但不是操作系统沙箱，也不代表已经在你的物理触屏或真实课堂环境中验收。
+- 内置教学中心提供离线练习，练习板书、配置和进度在独立的应用环境中管理。
 
 按 **F12** 或点击主栏关闭按钮会把界面隐藏到系统托盘，程序仍在运行。单击托盘图标恢复；要完全退出，请使用托盘菜单的“退出”并处理保存确认。
 

@@ -159,7 +159,7 @@ def test_no_text_is_not_fake_success(bundle, raw):
 def test_malformed_backend_results_return_fixed_safe_error(bundle, raw):
     result = fake_service(raw).recognize(image(), bundle[0])
     assert result.code == ocr.OCRCode.INFERENCE_FAILED and not result.text
-    assert result.message == ocr.SAFE_MESSAGES[ocr.OCRCode.INFERENCE_FAILED]
+    assert result.message == ocr.tr('ocr_inference_failed')
 
 
 def test_cancel_before_validation_and_after_native_inference_never_returns_text(bundle):

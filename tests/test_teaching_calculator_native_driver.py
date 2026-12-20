@@ -81,7 +81,7 @@ def test_science_driver_has_no_direct_business_or_synthetic_qt_actions():
 def test_science_expressions_use_owned_native_keyboard(name, expression, preview):
     module = native_driver()
     calls = []
-    window = object()
+    window = SimpleNamespace(winId=lambda: 4128)
     edit = SimpleNamespace(window=lambda: window, text=lambda: expression)
     mouse = SimpleNamespace(click=lambda target: calls.append(('click', target)),
         chord=lambda *keys, **kw: calls.append(('chord', keys, kw)),
@@ -96,8 +96,8 @@ def test_science_expressions_use_owned_native_keyboard(name, expression, preview
     driver.target = lambda: edit
     driver.pump = lambda ms: None
     driver.execute_toolbox('c12.scientific_calculator', name)
-    assert calls == [('click', edit), ('chord', (0x11, 0x41), {'expected': window}),
-                     ('text', expression, {'expected': window})]
+    assert calls == [('click', edit), ('chord', (0x11, 0x41), {'expected': 4128}),
+                     ('text', expression, {'expected': 4128})]
 
 
 def test_science_history_clicks_record_id_and_not_similar_result():

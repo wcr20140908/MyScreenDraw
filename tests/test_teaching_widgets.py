@@ -562,7 +562,7 @@ def test_center_refresh_keeps_explicitly_cleared_selection(qt_app, catalog, stor
     assert not center.start_button.isEnabled() and not center.replay_button.isEnabled()
 
 
-@pytest.mark.parametrize('language', ('zh', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja'))
+@pytest.mark.parametrize('language', ('zh', 'zh_TW', 'en'))
 def test_center_fixed_controls_and_course_placeholders_use_real_locale(
         qt_app, catalog, store, monkeypatch, language):
     import i18n

@@ -29,7 +29,7 @@ app = QApplication([])
 app.setQuitOnLastWindowClosed(False)
 factor = float(sys.argv[2])
 checks = 0
-for language in i18n._LANGS:
+for language in i18n._ALL_LANGS:
     i18n.set_language(language)
     panel = main.ControlPanel(runtime=context)
     panel.canvas = main.DrawingCanvas(panel, runtime=context)
@@ -75,5 +75,5 @@ def test_calculator_fits_modes_history_languages_and_screen_orientations(tmp_pat
                             creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
     assert result.returncode == 0, result.stderr
     record = json.loads(result.stdout.splitlines()[-1])
-    assert record['checks'] == 160
+    assert record['checks'] == 3 * 2 * 5 * 2  # languages, orientations, modes, history
     assert record['dpr'] == pytest.approx(factor)

@@ -36,7 +36,7 @@ def interface_child(request, tmp_path, monkeypatch):
     paths = RuntimePaths.create_practice(ROOT, ROOT, temp_root=tmp_path / 'owned-temp')
     channel = 'myscreendraw-teaching-' + uuid.uuid4().hex
     parsed = parse_practice_request(
-        practice_arguments(paths, channel, 'c13', chapter_id), app_dir=ROOT, resource_dir=ROOT,
+        practice_arguments(paths, channel, chapter_id.split('.', 1)[0], chapter_id), app_dir=ROOT, resource_dir=ROOT,
         environ={'MYSCREENDRAW_PRACTICE_NONCE': paths.nonce,
                  'MYSCREENDRAW_PRACTICE_TEMP_ROOT': str(paths.temp_root)})
     # Track the real bootstrap's global bindings for teardown, not a fake host.
@@ -147,7 +147,7 @@ def test_interface_final_three_start_and_finish_in_private_host(interface_child)
     assert not engine._issued
 
 
-@pytest.mark.parametrize('language', ('zh', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja'))
+@pytest.mark.parametrize('language', ('zh', 'zh_TW', 'en'))
 def test_palette_instruction_uses_exact_translated_display_name(language, monkeypatch):
     import i18n
     monkeypatch.setattr(i18n, 'CURRENT', language)
@@ -161,3 +161,26 @@ def test_palette_instruction_uses_exact_translated_display_name(language, monkey
         # Detect copied labels that happen to agree today but drift on translation updates.
         monkeypatch.setitem(i18n.TEXT[language], step.title_key, 'Palette display sentinel')
         assert 'Palette display sentinel' in i18n.tr(step.body_key)
+
+
+@pytest.mark.parametrize('interface_child', ['c01.interface'], indirect=True)
+def test_teaching_split_toolbar_keeps_control_host_hidden(interface_child):
+    child, peer = interface_child
+    peer.control('activate')
+    drain(QApplication.instance())
+    assert child.phase == 'running'
+    host = child.host
+    panel = host.panel
+    assert not panel.isVisible(), 'The control host must not become a native 1x1 window'
+    assert panel.toolbar_window.isVisible() and panel.logo_window.isVisible()
+    panel.icon_buttons['pen'].click()
+    drain(QApplication.instance())
+    assert panel.canvas.is_drawing_mode
+    panel.icon_buttons['mode'].click()
+    drain(QApplication.instance())
+    assert not panel.canvas.is_drawing_mode
+    panel.icon_buttons['pen'].click()
+    drain(QApplication.instance())
+    assert panel.canvas.is_drawing_mode
+    assert not panel.isVisible()
+    assert panel.toolbar_window.isVisible() and panel.logo_window.isVisible()

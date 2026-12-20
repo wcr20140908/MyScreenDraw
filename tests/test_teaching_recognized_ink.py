@@ -236,13 +236,15 @@ def test_other_pointer_dot_does_not_claim_recognized_ink(ink_host):
     point, _ = begin_pen(host, 'LINE', 11)
     canvas = host.panel.canvas
     canvas._pointer_press(22, QPoint(530, 400), 1.0)
-    canvas._pointer_release(22, QPoint(530, 400))  # The immediate dot is its own ink.
-    step(host, 'mode')
-    assert records == [('success', {'tool': 'PEN', 'style': 'pen', 'segments': 1}, True)]
-    assert 11 in canvas._pointer_slots
+    canvas._pointer_release(22, QPoint(530, 400))
+    # A tap has no travel: only the original writer's release can finish this step.
+    step(host, 'stroke')
+    assert not records and not canvas.all_segments
+    assert set(canvas._pointer_slots) == {11}
     release_pen(host, point, 11)
     step(host, 'mode')
-    assert sum(record[2] for record in records) == 1 and not canvas._pointer_slots
+    assert len(records) == 1 and records[0][2] and not canvas._pointer_slots
+    assert records[0][1]['segments'] > 1
 
 
 @pytest.mark.parametrize('pointer', [None, 11], ids=['qt-mouse', 'pointer'])

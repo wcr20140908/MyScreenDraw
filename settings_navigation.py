@@ -13,7 +13,7 @@ from themed_controls import theme_palette
 _PAGE_ICONS = {
     "general": "settings", "appearance": "appearance", "toolbar": "layout",
     "canvas": "whiteboard", "drawing": "shape", "pens": "pen", "palm_eraser": "eraser",
-    "handwriting": "text", "calculator": "formula", "classisland": "clock",
+    "handwriting": "brush", "calculator": "calculator", "classisland": "clock",
     "document": "folder", "storage": "save", "protection": "shield",
     "startup": "start", "updates": "download", "about": "info",
 }
@@ -181,7 +181,7 @@ class SettingsNavigation(QWidget):
         index = len(self._groups)
         self._groups[group] = QTreeWidgetItem(self.tree, [group])
         self._groups[group].setToolTip(0, group)
-        self._group_icons[group] = ("settings", "pen", "clock", "tools")[index % 4]
+        self._group_icons[group] = ("display", "ruler", "classroom", "tools")[index % 4]
         button = _NavigationButton(self.rail)
         button.setObjectName("SettingsRailButton")
         button.setFixedSize(40, 38)

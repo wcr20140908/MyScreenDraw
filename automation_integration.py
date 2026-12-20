@@ -14,6 +14,7 @@ from automation_bridge import AutomationServer
 from automation_catalog import ACTION_BY_ID, SIDE_ACTIONS, STATE_BY_ID, catalog, validate_arguments
 from classisland_integration import PrivateClassroomStore
 from wrapping_controls import WrappingButton, WrappingCheckBox
+from i18n import tr
 
 
 PROFILE_FIELDS = {
@@ -259,7 +260,7 @@ class AutomationAdapter:
             command = ppt._navigate(key.split(".")[1])
             if command is None:
                 raise AutomationUnavailable("ppt_command_rejected")
-            return {"status": "queued", "message": "已交给当前 PPT 放映，请以放映状态变化为准。"}
+            return {"status": "queued", "message": tr("automation_queued")}
         elif key == "timer.running":
             result = p.toggle_timer_running() if p.timer_running != value else None
         elif key == "timer.reset":
@@ -305,7 +306,7 @@ class AutomationAdapter:
             raise AutomationUnavailable("unsupported_action")
         if result is False:
             raise AutomationUnavailable("action_rejected")
-        return {"status": "completed", "message": "已完成"}
+        return {"status": "completed", "message": tr("automation_completed")}
 
     @staticmethod
     def _page_action(panel, key, value):
@@ -475,7 +476,7 @@ class AutomationIntegration(QObject):
                 self.preferences = {"enabled": True}
                 self.last_result = ""
             except (OSError, ValueError):
-                self.last_result = _text("连接未开启，请检查本机端口及配置目录。", "Connection could not start; check the local port and settings folder.")
+                self.last_result = tr("automation_start_failed")
         if persist:
             self.panel.save_settings()
         self.status_changed.emit()
@@ -509,7 +510,7 @@ class AutomationIntegration(QObject):
             elif kind == "action":
                 result = self.adapter.execute(payload["action"], payload["arguments"])
                 reply = {"ok": True, "id": payload["id"], **result, "state": self.adapter.snapshot()}
-                self.last_result = ACTION_BY_ID[payload["action"]]["label"] + "：" + result["message"]
+                self.last_result = result["message"]
             else:
                 raise AutomationUnavailable("unsupported_request")
         except (ValueError, RuntimeError) as error:
@@ -540,11 +541,6 @@ class AutomationIntegration(QObject):
             self.server = None
 
 
-def _text(zh, en):
-    import i18n
-    return zh if i18n.CURRENT == "zh" else en
-
-
 class AutomationSettings(QWidget):
     def __init__(self, integration, parent=None):
         super().__init__(parent)
@@ -552,24 +548,18 @@ class AutomationSettings(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.enabled = WrappingCheckBox(_text("允许 ClassIsland 自动化联动", "Allow ClassIsland automation"))
+        self.enabled = WrappingCheckBox(tr("automation_enabled"))
         self.enabled.setAccessibleName(self.enabled.text())
         layout.addWidget(self.enabled)
-        for zh, en in [
-            ("在 ClassIsland 中按上课、下课、时间或软件状态安排操作。关闭后立即停止接收指令。", "Use ClassIsland schedules and conditions to control drawing tools. Turning this off stops accepting commands."),
-            ("先安装 MyScreenDraw 联动插件，再复制配对信息，到 ClassIsland 插件设置中粘贴并连接。配对信息只给你信任的本机插件。", "Install the MyScreenDraw plugin, copy pairing information, then paste it in its ClassIsland settings. Share pairing information only with trusted local plugins."),
-        ]:
-            label = QLabel(_text(zh, en))
-            label.setWordWrap(True)
-            label.setObjectName("SettingsHint")
-            layout.addWidget(label)
+        self.enabled.setToolTip(tr("automation_hint_schedule"))
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         from classisland_plugin_ui import PluginInstallWidget
         self.plugin_installer = PluginInstallWidget(integration.panel, self)
         layout.addWidget(self.plugin_installer)
-        self.copy_button = WrappingButton(_text("复制配对信息", "Copy pairing information"))
+        self.copy_button = WrappingButton(tr("automation_copy_pairing"))
+        self.copy_button.setToolTip(tr("automation_hint_pairing"))
         self.copy_button.clicked.connect(self.copy_pairing)
         layout.addWidget(self.copy_button)
         self.result = QLabel()
@@ -599,14 +589,14 @@ class AutomationSettings(QWidget):
         server = owner.server
         self.copy_button.setEnabled(server is not None)
         if server is None:
-            self.status.setText(_text("联动已关闭", "Automation is off"))
+            self.status.setText(tr("automation_off"))
         else:
             active = server.last_client_at is not None and time.monotonic() - server.last_client_at < 5
-            self.status.setText(_text("插件已连接" if active else "已开启，等待插件连接", "Plugin connected" if active else "Enabled; waiting for plugin"))
+            self.status.setText(tr("automation_connected" if active else "automation_waiting"))
         self.result.setText(owner.last_result)
 
     def copy_pairing(self):
         value = self.integration.pairing_info()
         if value is not None:
             QApplication.clipboard().setText(json.dumps(value, separators=(",", ":")))
-            self.result.setText(_text("已复制。请到 ClassIsland 的 MyScreenDraw 插件设置中粘贴。", "Copied. Paste in the MyScreenDraw plugin settings in ClassIsland."))
+            self.result.setText(tr("automation_copied"))

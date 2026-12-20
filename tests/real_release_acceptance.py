@@ -17,6 +17,7 @@ from PyQt6.QtCore import QPoint, QTimer
 from PyQt6.QtGui import QColor, QCursor
 from PyQt6.QtWidgets import QApplication, QMessageBox
 import main
+from system_input import SystemInputApplication
 import toolbar_windows
 
 
@@ -39,8 +40,12 @@ probe.click_logical = click_logical
 
 
 def draw_path(points):
-    move(points[0]); probe._send(probe.MOUSEEVENTF_LEFTDOWN); probe.pump(50)
+    move(points[0])
+    if (QCursor.pos() - points[0]).manhattanLength() > 3:
+        raise RuntimeError(f"Pointer missed drag start: wanted {points[0]}, got {QCursor.pos()}")
+    probe._send(probe.MOUSEEVENTF_LEFTDOWN)
     try:
+        probe.pump(50)
         for point in points[1:]: move(point)
     finally:
         probe._send(probe.MOUSEEVENTF_LEFTUP); probe.pump(100)
@@ -98,16 +103,28 @@ def exercise_preferences(panel, canvas):
         panel.set_tool('ERASER',panel.btn_eraser)
         panel.choose_pen_style(key);panel.show_only_sub(None)
         probe.check(f'{key} re-entry restores preset', canvas.pen_width==10+i)
+    exercise_page_return(panel, canvas)
+
+
+def exercise_page_return(panel, canvas, *, focused=False):
+    area = canvas.screen().availableGeometry()
     # First-contact changes use real Windows input on an unobstructed whiteboard.
     canvas.smart_shapes_enabled=False
-    for i,state in enumerate(('ERASER','SELECT','SHAPE','TEXT','MAGNIFIER','SPOTLIGHT')):
+    states = ('ERASER',) if focused else ('ERASER','SELECT','SHAPE','TEXT','MAGNIFIER','SPOTLIGHT')
+    for state in states:
         panel.choose_pen_style('chalk');panel.show_only_sub(None)
         panel.set_tool(state,panel.btn_eraser)
         canvas.new_page();panel.update_whiteboard_ui();probe.pump(200)
         before=len(canvas.all_segments)
         x,y=area.center().x(),area.center().y()
         draw_path([QPoint(x+j*5,y+(j%5)*3) for j in range(20)])
-        probe.check(f'{state} page first contact restores and draws',canvas.draw_state=='PEN' and canvas.pen_style=='chalk' and len(canvas.all_segments)>before)
+        state_ok = canvas.draw_state=='PEN' and canvas.pen_style=='chalk' and len(canvas.all_segments)>before
+        probe.check(f'{state} page first contact restores and draws', state_ok,
+                    f'tool={canvas.draw_state} style={canvas.pen_style} segments={len(canvas.all_segments)} '
+                    f'before={before} page={canvas.current_page} pending={canvas._page_return_pending} '
+                    f'drawing={canvas.is_drawing_mode} passthrough={canvas._mouse_passthrough}')
+        if not state_ok:
+            probe.grab(probe.OUT/f'page-return-{state.lower()}-failure.png', canvas, panel.toolbar_window)
     panel.set_tool('ERASER',panel.btn_eraser)
     canvas.new_page();panel.update_whiteboard_ui();probe.pump(150)
     probe.click_button(panel.toolbar_window.icon_buttons['eraser']);probe.pump(100)
@@ -115,14 +132,39 @@ def exercise_preferences(panel, canvas):
     probe.check('manual eraser choice wins after paging',canvas.draw_state=='ERASER' and not canvas._page_return_pending)
     panel.show_only_sub(None)
     panel.choose_pen_style('chalk');panel.show_only_sub(None)
+    # The infinite board owns drags for roaming, including the first drag
+    # after a page change. Test it separately from finite-board passthrough.
+    panel.set_infinite_whiteboard(True)
+    panel.set_drawing_mode(False)
+    canvas.switch_page(-1);probe.pump(150)
+    origin = (canvas.board_view.x, canvas.board_view.y)
+    before = len(canvas.all_segments)
+    draw_path([area.center(),area.center()+QPoint(70,12)])
+    dx, dy = canvas.board_view.x - origin[0], canvas.board_view.y - origin[1]
+    probe.check('infinite board page drag pans without ink',
+                canvas.is_roaming and not canvas._mouse_passthrough and not canvas._page_return_pending
+                and abs(dx-70) <= 2 and abs(dy-12) <= 2 and len(canvas.all_segments)==before,
+                f'delta={dx},{dy} roaming={canvas.is_roaming} segments={len(canvas.all_segments)}')
+    panel.set_drawing_mode(True)
+    panel.set_infinite_whiteboard(False)
     panel.pen_defaults_enabled=True
     panel.pen_defaults[canvas.pen_style]['width']=17
     canvas.pen_width=28
     panel.set_drawing_mode(False)
+    probe.check('finite board mouse mode passes through before paging',canvas._mouse_passthrough)
     canvas.switch_page(-1);probe.pump(150)
+    before = len(canvas.all_segments)
+    probe.check('finite board captures only after paging',canvas._page_return_pending and not canvas._mouse_passthrough)
     draw_path([area.center(),area.center()+QPoint(70,12)])
-    probe.check('mouse-mode page return captures initial contact',canvas.is_drawing_mode and canvas.draw_state=='PEN' and not canvas._mouse_passthrough)
-    probe.check('mouse-mode page return applies same pen preset',canvas.pen_width==17)
+    probe.check('mouse-mode page return captures initial contact',
+                canvas.is_drawing_mode and canvas.draw_state=='PEN' and not canvas._mouse_passthrough
+                and len(canvas.all_segments)>before and not canvas._page_return_pending,
+                f'drawing={canvas.is_drawing_mode} tool={canvas.draw_state} pending={canvas._page_return_pending} '
+                f'passthrough={canvas._mouse_passthrough} segments={len(canvas.all_segments)} width={canvas.pen_width}')
+    probe.check('mouse-mode page return applies same pen preset',canvas.pen_width==17,
+                f'width={canvas.pen_width} preset={panel.pen_defaults[canvas.pen_style]["width"]} '
+                f'style={canvas.pen_style} drawing={canvas.is_drawing_mode}')
+    panel.set_infinite_whiteboard(True)
     panel.whiteboard_auto_pen=False
     panel.set_tool('ERASER',panel.btn_eraser);canvas.new_page();probe.pump(150)
     draw_path([area.center(),area.center()+QPoint(70,12)])
@@ -136,6 +178,30 @@ def exercise_preferences(panel, canvas):
 
 
 def exercise(panel, canvas):
+    focus = os.environ.get('MYSCREENDRAW_ACCEPTANCE_FOCUS')
+    if focus in ('page-mode', 'appearance'):
+        panel.set_orientation('portrait')
+        panel.logo_window.move(30,30);panel._sync_split_geometry();probe.pump(250)
+        if not canvas.whiteboard_mode: panel.toggle_whiteboard()
+        panel.set_drawing_mode(True);probe.pump(250)
+        if focus == 'appearance':
+            for style in ('BLACK', 'WHITE'):
+                canvas.board_style = style
+                panel.update_whiteboard_ui();canvas.update();probe.pump(300)
+                probe.check(f'{style} board controls visible',panel.page_rail.isVisible()
+                            and panel.toolbar_window.isVisible() and not panel.isVisible()
+                            and canvas.screen().geometry().contains(panel.page_rail.frameGeometry()))
+                probe.grab(probe.OUT/f'{style}-board.png',canvas)
+            panel.open_settings_panel(); probe.pump(400)
+            probe.check('settings window fits',panel.settings_panel.isVisible() and
+                        canvas.screen().availableGeometry().contains(panel.settings_panel.frameGeometry()))
+            probe.grab(probe.OUT/'settings.png',panel.settings_panel)
+            return
+        panel.open_settings_panel();probe.pump(300);panel.settings_panel.hide()
+        exercise_page_return(panel,canvas,focused=True)
+        panel.toggle_whiteboard();probe.pump(250)
+        probe.run(QApplication.instance(),panel,canvas)
+        return
     area = QApplication.primaryScreen().availableGeometry()
     logo, toolbar = panel.logo_window, panel.toolbar_window
     for orientation in ('portrait', 'landscape'):
@@ -204,7 +270,8 @@ def exercise(panel, canvas):
 
 
 def main_():
-    app=QApplication(sys.argv);app.setQuitOnLastWindowClosed(False)
+    app=SystemInputApplication.instance() or SystemInputApplication(sys.argv)
+    app.setQuitOnLastWindowClosed(False)
     start_cursor=QCursor.pos()
     with tempfile.TemporaryDirectory(prefix='msd-release-real-') as folder:
         main.CONFIG_FILE=str(Path(folder)/'config.json')
@@ -212,12 +279,14 @@ def main_():
                                ('ROSTER_FILE','roster.json'),('TELEMETRY_FILE','events.jsonl'),('LOG_FILE','app.log')):
             setattr(main,name,str(Path(folder)/relative))
         Path(main.AUTOSAVE_DIR).mkdir();Path(main.EXPORT_DIR).mkdir()
-        panel=main.ControlPanel();canvas=main.DrawingCanvas(panel);panel.canvas=canvas
+        panel=main.ControlPanel();panel.begin_startup_ui()
+        canvas=main.DrawingCanvas(panel);panel.canvas=canvas
         panel.apply_theme();panel.load_settings();panel.begin_usage_session()
         if os.environ.get('MYSCREENDRAW_TEST_THEME') in panel.THEMES:
             panel.theme_name=os.environ['MYSCREENDRAW_TEST_THEME'];panel.theme=panel.THEMES[panel.theme_name];panel.apply_theme()
         panel.update_whiteboard_ui();panel.update_history_ui()
-        panel.show();canvas.show();panel.bind_topmost_stack()
+        panel.complete_startup_ui();canvas.show();panel.bind_topmost_stack()
+        probe.check("legacy host stays hidden at startup",not panel.isVisible())
         code=[1]
         def go():
             try:exercise(panel,canvas)

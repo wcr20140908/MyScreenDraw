@@ -58,7 +58,7 @@ def finished(host,progress):
     assert progress[-1]==(host.request.chapter_id,'completed',1)
 
 
-def test_writing_catalog_and_eight_language_text_are_complete():
+def test_writing_catalog_and_two_language_text_are_complete():
     import main,i18n
     from teaching.writing_copy import WRITING_COPY
     catalog,_=application_catalog(main,ROOT)
@@ -67,7 +67,7 @@ def test_writing_catalog_and_eight_language_text_are_complete():
     assert sum(len(chapter.steps) for course in courses for chapter in course.chapters)==55
     assert len(WRITING_COPY)==118
     for key,values in WRITING_COPY.items():
-        assert len(values)==8
+        assert len(values)==2
         for language,value in zip(i18n._LANGS,values):
             assert i18n.TEXT[language][key]==value and value.strip()
             assert not any(field is not None for _,field,_,_ in Formatter().parse(value))

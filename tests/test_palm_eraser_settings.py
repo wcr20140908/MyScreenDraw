@@ -117,6 +117,17 @@ def test_actual_palm_erases_only_after_confirmation_and_restore_is_local(setting
     assert preview.segments == original
 
 
+def test_preview_visualizes_sensor_patch_then_clears_on_cancel(settings, clock):
+    enabled(settings)
+    preview = settings.preview
+    before = preview.grab().toImage()
+    touch(preview, clock, QEventPoint.State.Pressed, area=(16, 55))
+    assert preview.status_key == 'palm_wait'
+    assert preview.grab().toImage() != before
+    preview.event(QEvent(QEvent.Type.TouchCancel))
+    assert preview.grab().toImage() == before
+
+
 @pytest.mark.parametrize("device,area", [(Device(area=False), (100, 100)),
     (Device(), None), (Device(), (0, 0)), (Device(QInputDevice.DeviceType.TouchPad), (100, 100))])
 def test_missing_or_untrusted_contact_area_never_erases(settings, clock, device, area):
@@ -251,7 +262,7 @@ def test_pen_hover_does_not_leave_trial_permanently_blocked(settings, clock):
     assert len(p.segments) < len(original)
 
 
-@pytest.mark.parametrize("language", ["zh", "en", "fr", "es", "de", "ru", "ko", "ja"])
+@pytest.mark.parametrize("language", ("zh", "zh_TW", "en"))
 def test_translated_controls_fit_narrow_width(monkeypatch, language):
     import i18n
     monkeypatch.setattr(i18n, "CURRENT", language)
@@ -267,3 +278,17 @@ def test_translated_controls_fit_narrow_width(monkeypatch, language):
         assert not label.text().startswith("palm_")
     widget.hide()
     widget.deleteLater()
+
+
+@pytest.mark.parametrize("theme_name", ["light", "dark"])
+def test_preview_labels_share_the_actual_theme_background(settings, theme_name):
+    import main
+    from PyQt6.QtGui import QColor
+    from test_theme_contrast import contrast_ratio
+    theme = main.ControlPanel.theme_for(theme_name)
+    settings.apply_theme(theme)
+    QApplication.instance().processEvents()
+    image = settings.preview.grab().toImage()
+    background = image.pixelColor(20, 38)
+    assert background == QColor(theme["panel"])
+    assert contrast_ratio(QColor(theme["text"]).getRgb()[:3], background.getRgb()[:3]) >= 7.0

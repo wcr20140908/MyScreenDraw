@@ -50,3 +50,20 @@ def test_removed_and_replaced_lists_never_reuse_old_spatial_entries():
     segments[:]=[part('new',900,0)];sync(cache,segments)
     assert list(cache.visible_commands(QRectF(-5,-5,30,30)))==[]
     assert [command.segment['id'] for command in cache.visible_commands(QRectF(895,-5,30,30))]==['new']
+
+
+def test_whole_view_pan_never_reuses_clipped_or_erased_content():
+    cache = StrokeGeometryCache()
+    segments = [dict(part(str(i), i * 2, 5), ink=(1., 2.)) for i in range(300)]
+    sync(cache, segments)
+    def ids(rect):
+        return [command.segment['id'] for command, _ in cache.paint_commands(rect)]
+    all_visible = QRectF(-100, -100, 900, 300)
+    expected = [s['id'] for s in segments]
+    assert ids(all_visible) == ids(all_visible.translated(20, 30)) == expected
+    assert ids(QRectF(0, 0, 18, 20)) == expected[:10]
+    cache.remove_segments(segments, [segments[20]], set(), lambda s: .5)
+    assert ids(all_visible) == expected[:20] + expected[21:]
+    segments.append(part('new', 50, 5))
+    sync(cache, segments)
+    assert ids(all_visible)[-1] == 'new'

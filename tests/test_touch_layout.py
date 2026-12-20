@@ -149,7 +149,11 @@ class SubMenuAnchorTests(PanelTestCase):
         """横版子菜单原来一律贴在面板左下角，和点的是哪个功能键完全无关。"""
         self.panel.set_orientation("landscape")
         screen = self.screen()
-        self.panel.move(screen.left() + 20, screen.top() + 20)
+        # Landscape now docks at the bottom. Move the visible split controls,
+        # not the hidden legacy host, to exercise downward placement.
+        from PyQt6.QtCore import QPoint
+        self.panel._on_toolbar_dragged(screen.topLeft() + QPoint(120, 20))
+        self.assertLess(self.panel.toolbar_window.y(), screen.center().y())
         menu = self.open_shape_sub()
         # 分体设计：使用anchor_for获取当前UI模式下实际可见的按钮
         button = self.panel.anchor_for("btn_shape")
@@ -170,9 +174,11 @@ class SubMenuAnchorTests(PanelTestCase):
         """面板停在屏幕下方时，子菜单往下开就会盖住主菜单，必须翻到上方。"""
         self.panel.set_orientation("landscape")
         screen = self.screen()
-        self.panel.move(screen.left() + 20, screen.bottom() - self.panel.height())
+        self.panel._dock_main_controls()
+        toolbar = self.panel.toolbar_window
+        self.assertGreater(toolbar.y(), screen.center().y())
         menu = self.open_shape_sub()
-        self.assertLessEqual(menu.y() + menu.height(), self.panel.y() + 2,
+        self.assertLessEqual(menu.y() + menu.height(), toolbar.y() + 2,
                              "子菜单应整体位于主面板上方")
 
     def test_portrait_submenu_flips_left_at_the_right_edge(self):

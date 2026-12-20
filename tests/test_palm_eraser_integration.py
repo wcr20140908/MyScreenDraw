@@ -41,6 +41,8 @@ def canvas(monkeypatch):
     result.draw_state = "PEN"
     result.smart_shapes_enabled = False
     result.all_segments = [stroke("left", 100), stroke("middle", 200), stroke("right", 300), stroke("far", 900)]
+    result._touch_owns_input = False
+    result._touch_sequence_since = None
     result.palm_eraser.configure({"enabled": True})
     result.palm_eraser.clock = lambda: result.test_time
     result.test_time = 10.0
@@ -106,18 +108,24 @@ def test_interruptions_commit_once_and_drain_the_old_contact(canvas, boundary):
 
 
 @pytest.mark.parametrize("area", [None, (0, 0), (10, 20), (float("nan"), 90)])
-def test_small_unknown_or_invalid_area_never_takes_over_normal_drawing(canvas, area):
-    assert not send(canvas, "Pressed", area=area)
-    assert not send(canvas, "Updated", area=area)
-    assert not send(canvas, "Released", area=None)
-    assert len(canvas.all_segments) == 4 and not canvas.undo_stack
+def test_small_unknown_or_invalid_area_uses_normal_native_drawing(canvas, area):
+    before = {segment["id"] for segment in canvas.all_segments}
+    assert send(canvas, "Pressed", area=area)
+    assert send(canvas, "Updated", area=area)
+    assert send(canvas, "Released", area=None)
+    assert not canvas.palm_eraser.active
+    assert before <= {segment["id"] for segment in canvas.all_segments}
+    assert not canvas._pointer_slots and len(canvas.undo_stack) == 1
 
 
-def test_new_qt_sequence_recovers_after_ignored_finger_begin_without_touch_end(canvas):
-    assert not send(canvas, "Pressed", area=(5, 10))
-    start(canvas)  # Qt will not deliver updates/end of an ignored TouchBegin.
+def test_native_touch_recovers_after_small_contact_and_does_not_wait_for_mouse_synthesis(canvas):
+    assert send(canvas, "Pressed", area=(5, 10))
+    assert send(canvas, "Updated", area=(5, 10))
+    assert send(canvas, "Released", area=(5, 10))
+    start(canvas)
     send(canvas, "Released")
-    assert len(canvas.all_segments) == 3 and len(canvas.undo_stack) == 1
+    assert not canvas.palm_eraser.active
+    assert not canvas._pointer_slots and len(canvas.undo_stack) == 2
 
 
 @pytest.mark.parametrize("kind", [QInputDevice.DeviceType.TouchPad, QInputDevice.DeviceType.Stylus, QInputDevice.DeviceType.Mouse])
@@ -167,11 +175,13 @@ def test_inflight_mouse_stroke_is_never_mistaken_for_palm(canvas):
     event = QMouseEvent(QEvent.Type.MouseButtonPress, QPointF(100, 100), QPointF(100, 100),
         Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
     canvas.mousePressEvent(event)
-    before_palm = main.page_signature(canvas.capture_page())
+    mouse_stroke = canvas.current_stroke_id
+    assert mouse_stroke is not None
     send(canvas, "Pressed")
     send(canvas, "Updated")
-    assert main.page_signature(canvas.capture_page()) == before_palm
+    assert mouse_stroke in {segment["id"] for segment in canvas.all_segments}
     assert not canvas.palm_eraser.active
+    assert canvas._pointer_slots
 
 
 def test_preferences_validate_independently_and_default_to_disabled():
@@ -222,15 +232,18 @@ def test_actual_touch_mouse_lead_stroke_is_discarded_but_real_ink_survives(canva
     canvas.mouseMoveEvent(event)
     assert canvas.current_stroke_id is not None
     assert canvas._handle_touch(Touch(AreaPoint("Pressed", 105)))
-    assert [s["id"] for s in canvas.all_segments] == ["left", "middle", "right", "far"]
+    assert {s["id"] for s in canvas.all_segments} == {"left", "middle", "right", "far"}
     assert canvas.current_stroke_id is None and canvas.last_point is None
+    assert not canvas.palm_eraser.active
 
 
 def test_missing_area_capability_never_uses_a_reported_ellipse(canvas):
     for phase in ("Pressed", "Updated", "Released"):
         canvas.test_time += .2
-        assert not canvas._handle_touch(Touch(AreaPoint(phase), area=False))
-    assert len(canvas.all_segments) == 4
+        assert canvas._handle_touch(Touch(AreaPoint(phase), area=False))
+    assert not canvas.palm_eraser.active
+    assert not canvas._pointer_slots and len(canvas.undo_stack) == 1
+    assert len(canvas.all_segments) >= 4
 
 
 def test_pen_press_cancels_a_palm_and_preserves_its_undo(canvas):
@@ -241,9 +254,10 @@ def test_pen_press_cancels_a_palm_and_preserves_its_undo(canvas):
     send(canvas, "Released", 300)
     assert main.page_signature(canvas.capture_page()) == before
     assert len(canvas.undo_stack) == 1
-    assert not send(canvas, "Pressed", 300)
-    assert not send(canvas, "Updated", 300)
+    assert send(canvas, "Pressed", 300)
+    assert send(canvas, "Updated", 300)
     send(canvas, "Released", 300)
+    assert not canvas.palm_eraser.active
     canvas.palm_eraser.pen_event(QEvent.Type.TabletRelease)
     assert send(canvas, "Pressed", 300)
     assert send(canvas, "Updated", 300)

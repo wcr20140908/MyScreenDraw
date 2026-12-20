@@ -49,7 +49,10 @@ def test_ci_support_script_keeps_unsigned_receipt_distinct_from_release():
     from scripts.ci_frozen_smoke import required_payload, validation_manifest
     payload = required_payload()
     assert "_internal/PyQt6/Qt6/bin/Qt6Network.dll" in payload
-    assert len([p for p in payload if "/translations/" in p]) == 8
+    from startup_preferences import LANGUAGE_NAMES
+    translations = [p for p in payload if "/translations/" in p]
+    assert len(translations) == len(LANGUAGE_NAMES)
+    assert "_internal/PyQt6/Qt6/translations/qtbase_zh_TW.qm" in translations
     manifest = validation_manifest("6.3.0", "a"*64)
     assert manifest["ci_validation_only"] is True
     assert "signature" not in manifest and manifest["sha256"] == "a"*64
@@ -86,6 +89,23 @@ def test_quick_selection_supports_baseline_and_requires_tests_for_new_modules(tm
 def test_ci_frozen_tool_has_no_dependency_on_uncommitted_packaging_policy():
     text = (ROOT / "scripts/ci_frozen_smoke.py").read_text(encoding="utf-8")
     assert "from packaging_policy" not in text
+
+
+def test_quick_includes_beta2_regression_gates():
+    from scripts.ci_quick_tests import selected_tests
+
+    assert {
+        "tests/test_media_workspace.py",
+        "tests/test_ppt_media_handoff.py",
+        "tests/test_distinct_nibs.py",
+        "tests/test_soft_ink.py",
+        "tests/test_palm_edge.py",
+        "tests/test_dual_whiteboard_regressions.py",
+        "tests/test_dialog_stack_regressions.py",
+        "tests/test_toolbar_auto_dock.py",
+        "tests/test_localized_controls.py",
+        "tests/test_localization_semantics.py",
+    } <= set(selected_tests(ROOT))
 
 
 def test_quick_includes_software_icon_packaging_gate():

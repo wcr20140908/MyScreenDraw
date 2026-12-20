@@ -255,22 +255,77 @@ def test_install_then_explicit_enable_in_settings(rig, signed_package, tmp_path,
     assert not manager.ready and not manager.store.current()
 
 
-def test_unpublished_download_is_reported_without_ready_state(rig, monkeypatch, tmp_path):
-    import handwriting_component_ui as components
-    from handwriting_components import ComponentError, ComponentStore
+@pytest.mark.parametrize("source,other", [("github", "gitcode"), ("gitcode", "github")])
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_unpublished_download_is_reported_without_ready_state(
+        rig, monkeypatch, tmp_path, signed_package, source, other, language):
+    import i18n
+    from handwriting_components import ComponentStore
+    from test_handwriting_download import fake_network
     panel, canvas, obj = rig
     panel.open_settings_panel()
     widget = panel.handwriting_settings_widget
     widget.manager.store = ComponentStore(tmp_path / "absent")
     widget.manager.refresh()
-    def unavailable(*_args, **_kwargs):
-        raise ComponentError("not_published")
-    monkeypatch.setattr(components, "download_component", unavailable)
+    panel.set_handwriting_preferences(download_source=source)
+    monkeypatch.setattr(i18n, "CURRENT", language)
+    calls = fake_network(monkeypatch, signed_package, {"github": 404, "gitcode": 404})
     widget.install_button.click()
     settle(lambda: not widget.manager.busy)
+    assert calls == [source, other]  # Exercise the downloader, not a mocked final error.
     assert not widget.manager.ready and not panel.ocr_enabled
-    assert "尚未提供" in widget.status_label.text()
+    message = widget.status_label.text()
+    assert message == i18n.tr("ocr_error_unpublished")
+    assert message.startswith("本次请求" if language == "zh" else "For this request,")
+    assert all(word in message for word in ("GitHub", "GitCode", "404", "JSON"))
+    assert ("反复切换线路无法解决" if language == "zh" else "Switching sources cannot fix") in message
     assert not widget.enable_checkbox.isEnabled()
+    assert widget.import_button.isEnabled() and widget.install_button.isEnabled()
+    assert panel.ocr_download_source == source
+    assert not widget.manager.store.root.exists()
+
+
+@pytest.mark.parametrize("descriptor", ["missing", "unsigned_only"])
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_offline_import_requires_the_matching_signed_descriptor(
+        rig, signed_package, tmp_path, monkeypatch, descriptor, language):
+    import json
+    from unittest.mock import Mock
+    import i18n
+    import handwriting_component_ui as components
+    from handwriting_components import ComponentStore
+    panel, canvas, obj = rig
+    panel.open_settings_panel()
+    widget = panel.handwriting_settings_widget
+    manager = widget.manager
+    manager.store = ComponentStore(tmp_path / "not-installed")
+    manager.refresh()
+    archive, manifest, envelope = signed_package
+    if descriptor == "unsigned_only":
+        archive.with_suffix(".unsigned.json").write_text(json.dumps(manifest), encoding="utf-8")
+    monkeypatch.setattr(i18n, "CURRENT", language)
+    download = Mock(side_effect=AssertionError("Offline import must not download"))
+    self_test = Mock(side_effect=AssertionError("An unsigned package must not run"))
+    install = Mock(wraps=manager.store.install)
+    monkeypatch.setattr(components, "download_component", download)
+    monkeypatch.setattr(components, "self_test_component", self_test)
+    monkeypatch.setattr(manager.store, "install", install)
+    errors = []
+    original_completed = manager._completed
+    def completed(code):
+        errors.append(code)
+        original_completed(code)
+    monkeypatch.setattr(manager, "_completed", completed)
+    assert manager.install(archive)
+    settle(lambda: not manager.busy)
+    assert errors == ["missing_descriptor"]
+    assert widget.status_label.text() == i18n.tr("ocr_error_descriptor_missing")
+    assert "JSON" in widget.status_label.text()
+    assert not manager.ready and not panel.ocr_enabled and not manager.store.root.exists()
+    assert not widget.enable_checkbox.isEnabled() and widget.import_button.isEnabled()
+    download.assert_not_called()
+    install.assert_not_called()
+    self_test.assert_not_called()
 
 
 def test_uninstalled_recognition_routes_to_settings_without_inference(rig, monkeypatch):

@@ -22,11 +22,11 @@ def positioning_class():
     # Execute the actual production methods, not copies; avoid main's startup imports.
     tree = ast.parse((ROOT / "main.py").read_text(encoding="utf-8-sig"))
     panel = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "ControlPanel")
-    names = {"_on_logo_dragged", "_on_toolbar_dragged", "_toolbar_slot_next_to_logo", "_reposition_toolbar_next_to_logo"}
+    names = {"_remember_auto_dock_edge", "_on_logo_dragged", "_on_toolbar_dragged", "_toolbar_slot_next_to_logo", "_reposition_toolbar_next_to_logo"}
     methods = [n for n in panel.body if isinstance(n, ast.FunctionDef) and n.name in names]
     assert len(methods) == len(names)
     cls = ast.ClassDef(name="Positioning", bases=[], keywords=[], body=methods, decorator_list=[])
-    namespace = {"toolbar_windows": toolbar_windows}
+    namespace = {"toolbar_windows": toolbar_windows, "QPoint": QPoint}
     exec(compile(ast.fix_missing_locations(ast.Module(body=[cls], type_ignores=[])), "main.py", "exec"), namespace)
     return namespace["Positioning"]
 

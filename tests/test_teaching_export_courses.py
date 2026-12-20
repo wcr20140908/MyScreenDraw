@@ -25,9 +25,9 @@ def test_c10_copy_and_chapter_structure_are_complete():
     course=catalog.course_by_id('c10')
     assert [chapter.id for chapter in course.chapters]==['c10.formats','c10.progress_cancel','c10.result']
     assert [len(chapter.steps) for chapter in course.chapters]==[7,4,6]
-    assert len(EXPORT_COPY)==38 and sum(len(values) for values in EXPORT_COPY.values())==304
+    assert len(EXPORT_COPY)==38 and sum(len(values) for values in EXPORT_COPY.values())==76
     for key,values in EXPORT_COPY.items():
-        assert len(values)==8
+        assert len(values)==2
         for language,value in zip(i18n._LANGS,values):
             assert i18n.TEXT[language][key]==value and value.strip()
             assert not any(field is not None for _,field,_,_ in Formatter().parse(value))

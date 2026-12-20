@@ -98,6 +98,8 @@ class MultitouchTestCase(unittest.TestCase):
         c = self.canvas
         c._cancel_all_pointers()
         c._cancel_smart_recognition(drop_pending=True)
+        c._touch_owns_input = False
+        c._touch_sequence_since = None
         c.is_drawing_mode = True
         c.draw_state = "PEN"
         c.smart_shapes_enabled = True
@@ -212,6 +214,26 @@ class ConcurrentStrokeTests(MultitouchTestCase):
         self.assertGreaterEqual(len(self.canvas.all_segments), before,
                                 "第三根手指落笔不能抹掉前两根已落的墨")
         self.assertEqual(len(self.canvas._pointer_slots), 3)
+
+
+class IncrementalContactTests(MultitouchTestCase):
+    def test_first_finger_is_captured_before_second_finger_arrives(self):
+        self.assertTrue(self.press(1, 100, 100),
+                        "the first native touch must be owned immediately")
+        self.assertIn(1, self.canvas._pointer_slots)
+        self.assertTrue(self.press(2, 400, 300, other=[self.stationary(1, 100, 100)]))
+        self.assertEqual(set(self.canvas._pointer_slots), {1, 2})
+
+        self.drag(1, [(120, 100), (140, 100)],
+                  other=[self.stationary(2, 400, 300)])
+        self.drag(2, [(400, 320), (400, 340)],
+                  other=[self.stationary(1, 140, 100)])
+        self.release(1, 140, 100, other=[self.stationary(2, 400, 340)])
+        self.release(2, 400, 340)
+
+        self.assertEqual(len(self.stroke_ids()), 2)
+        self.assertEqual(len(self.canvas.undo_stack), 2)
+        self.assertFalse(self.canvas._pointer_slots)
 
 
 class StrokeCompletionUndoTests(MultitouchTestCase):
@@ -430,10 +452,13 @@ class ToolScopeTests(MultitouchTestCase):
                                  f"{tool} 应交回 Qt 由主接触点合成鼠标事件")
         self.canvas.draw_state = "PEN"
 
-    def test_single_contact_falls_back_to_mouse_synthesis(self):
-        """单指必须走与改造前完全相同的鼠标路径。"""
-        self.assertFalse(self.send(FakePoint(1, self.State.Pressed, 10, 10)))
+    def test_single_contact_is_owned_by_native_touch_from_first_frame(self):
+        self.assertTrue(self.send(FakePoint(1, self.State.Pressed, 10, 10)))
+        self.assertIn(1, self.canvas._pointer_slots)
+        self.assertTrue(self.canvas._touch_owns_input)
+        self.release(1, 12, 12)
         self.assertFalse(self.canvas._pointer_slots)
+        self.assertEqual(len(self.canvas.undo_stack), 1)
 
     def test_disabling_multitouch_falls_back_to_one_pointer(self):
         self.canvas.smart_multitouch_enabled = False
@@ -464,13 +489,13 @@ class SynthesizedMouseFilterTests(MultitouchTestCase):
         self.two_finger_press()
         self.assertTrue(self.canvas._touch_owns_input, "多指接管后必须挡住合成鼠标事件")
 
-    def test_single_contact_releases_ownership(self):
-        """单指必须把控制权交回鼠标合成，否则单指彻底画不出来。"""
+    def test_next_single_contact_stays_on_the_native_touch_path(self):
         self.two_finger_press()
         self.release(1, 100, 100, other=[self.stationary(2, 400, 300)])
         self.release(2, 400, 300)
-        self.assertFalse(self.send(FakePoint(9, self.State.Pressed, 50, 50)))
-        self.assertFalse(self.canvas._touch_owns_input)
+        self.assertTrue(self.send(FakePoint(9, self.State.Pressed, 50, 50)))
+        self.assertIn(9, self.canvas._pointer_slots)
+        self.assertTrue(self.canvas._touch_owns_input)
 
     def test_a_real_mouse_event_reclaims_control(self):
         from PyQt6.QtCore import QEvent, QPointF
@@ -520,6 +545,8 @@ class SynthesizedMouseFilterTests(MultitouchTestCase):
 
         self.canvas._touch_sequence_since = time.perf_counter()
         self.canvas._mouse_stroke_since = self.canvas._touch_sequence_since + 0.001
+        from PyQt6.QtGui import QInputDevice
+        self.canvas._mouse_stroke_device_type = QInputDevice.DeviceType.TouchScreen
         self.canvas.last_point = QPointF(102, 103)      # 压在接触点上
         self.assertTrue(self.canvas._mouse_stroke_belongs_to_touch(
             [FakePoint(1, self.State.Pressed, 100, 100)]))

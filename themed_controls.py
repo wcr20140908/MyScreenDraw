@@ -19,7 +19,7 @@ def theme_palette(theme):
     roles = {"Window": "panel", "WindowText": "text", "Base": "panel",
              "AlternateBase": "button_hover", "Text": "text", "Button": "button",
              "ButtonText": "text", "Highlight": "accent", "HighlightedText": "active_text",
-             "ToolTipBase": "panel", "ToolTipText": "text"}
+             "ToolTipBase": "panel", "ToolTipText": "text", "PlaceholderText": "hint"}
     for role, key in roles.items():
         palette.setColor(getattr(QPalette.ColorRole, role), QColor(theme[key]))
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText, QPalette.ColorRole.ButtonText):
@@ -29,8 +29,9 @@ def theme_palette(theme):
 
 def controls_stylesheet(t):
     return f"""
-        QComboBox, QSpinBox, QLineEdit, QTextEdit {{
+        QComboBox, QSpinBox, QDoubleSpinBox, QLineEdit, QTextEdit, QPlainTextEdit {{
             background-color: {t['panel']}; color: {t['text']};
+            placeholder-text-color: {t['hint']};
             selection-background-color: {t['accent']}; selection-color: {t['active_text']};
             border: 1px solid {t['accent']}; border-radius: 5px; padding: 5px; min-height: 24px;
         }}
@@ -43,7 +44,8 @@ def controls_stylesheet(t):
         }}
         QAbstractItemView::item {{ min-height: 30px; padding: 4px 8px; }}
         QAbstractItemView::item:selected {{ background-color: {t['accent']}; color: {t['active_text']}; }}
-        QComboBox:disabled, QSpinBox:disabled, QLineEdit:disabled, QTextEdit:disabled,
+        QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled,
+        QLineEdit:disabled, QTextEdit:disabled, QPlainTextEdit:disabled,
         QAbstractItemView::item:disabled {{ color: {t['mode_off']}; }}
         QColorDialog {{ background-color: {t['panel']}; color: {t['text']}; }}
         QColorDialog QLabel {{ color: {t['text']}; }}

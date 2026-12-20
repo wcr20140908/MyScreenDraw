@@ -210,10 +210,26 @@ def _normal_types(core):
             self.apply_window_opacity()
             # Never refocus one editor while the other student is typing.
 
+        def sync_icon_buttons(self):
+            # The ordinary whiteboard toggle and close button both return to
+            # the host here. Keep the whiteboard return used by guided lessons,
+            # without changing saved layouts or resurrecting a second exit.
+            layouts = self.toolbar_button_layout
+            tools = ["mode", "pen", "eraser", "board_style", "whiteboard"]
+            # The guided board asks the student to click both history controls.
+            if getattr(self, "_practice_history_controls", False):
+                tools[3:3] = ["undo", "redo"]
+            self.toolbar_button_layout = {profile: list(tools) for profile in layouts}
+            try:
+                return super().sync_icon_buttons()
+            finally:
+                self.toolbar_button_layout = layouts
+
         def update_whiteboard_ui(self):
             if self.canvas is not None:
                 self.canvas.whiteboard_mode = True
             super().update_whiteboard_ui()
+            self.btn_exit.hide()
             self.btn_exit.setText(tr("dual_exit"))
             self.btn_whiteboard.setText(tr("dual_exit"))
             for key in ("close", "whiteboard"):
@@ -353,6 +369,7 @@ class DualBoardCanvas(QWidget):
             self.sides[side] = SideState(panel)
             layout.addWidget(canvas, 1)
             values = copy.deepcopy(preferences or panel.collect_settings())
+            values["auto_dock_edge"] = side
             values.update(drawing_mode=True, draw_state="PEN", automation={"enabled": False})
             panel.load_settings(values=values)
             canvas.enter_whiteboard()
@@ -421,7 +438,7 @@ class DualBoardCanvas(QWidget):
     def _send(self, side, kind, position, modifiers=Qt.KeyboardModifier.NoModifier, *, pressure=1., device=None, timestamp=None):
         canvas = self.canvases[side]
         button = Qt.MouseButton.NoButton if kind == QEvent.Type.MouseMove else Qt.MouseButton.LeftButton
-        args = (kind, position, QPointF(canvas.mapToGlobal(position.toPoint())), button,
+        args = (kind, position, canvas.mapToGlobal(position), button,
             Qt.MouseButton.NoButton if kind == QEvent.Type.MouseButtonRelease else Qt.MouseButton.LeftButton, modifiers)
         event = QMouseEvent(*args, device) if device is not None else QMouseEvent(*args)
         event._board_pressure = pressure
@@ -436,7 +453,7 @@ class DualBoardCanvas(QWidget):
         practice = getattr(self.host.owner, '_dual_practice', None)
         return side if side is not None and (practice is None or practice.allows_contact(side)) else None
 
-    def begin_contact(self, contact, point, *, pressure=1., modifiers=Qt.KeyboardModifier.NoModifier, timestamp=None):
+    def begin_contact(self, contact, point, *, pressure=1., modifiers=Qt.KeyboardModifier.NoModifier, timestamp=None, device=None):
         if contact in self.contacts or contact in self.rejected:
             return False
         side = self._contact_side(point)
@@ -449,17 +466,18 @@ class DualBoardCanvas(QWidget):
         canvas = self.canvases[side]
         local = QPointF(*self.to_model(side, point))
         self.contacts[contact] = {"side": side, "last": local, "paused": False,
-                                  "tool": canvas.draw_state, "modifiers": modifiers, "pressure": pressure, "timestamp": timestamp}
+                                  "tool": canvas.draw_state, "modifiers": modifiers, "pressure": pressure,
+                                  "timestamp": timestamp, "device": device}
         canvas.current_pressure = pressure
         canvas.setFocus(Qt.FocusReason.OtherFocusReason)
-        self._send(side, QEvent.Type.MouseButtonPress, local, modifiers, pressure=pressure, timestamp=timestamp)
+        self._send(side, QEvent.Type.MouseButtonPress, local, modifiers, pressure=pressure, device=device, timestamp=timestamp)
         return True
 
     def move_contact(self, contact, point, *, pressure=1., timestamp=None):
         entry = self.contacts.get(contact)
         if entry is None:
             return False
-        entry["timestamp"] = timestamp
+        entry["timestamp"], entry["pressure"] = timestamp, pressure
         side = entry["side"]
         local = self.to_model(side, point)
         if local is None:
@@ -468,20 +486,23 @@ class DualBoardCanvas(QWidget):
                     # Windows may coalesce a fast drag into one move outside
                     # the side. Preserve its in-bounds portion before lifting.
                     boundary = self._boundary_point(side, entry["last"], point)
-                    self._send(side, QEvent.Type.MouseMove, boundary, entry["modifiers"], pressure=pressure, timestamp=timestamp)
+                    self._send(side, QEvent.Type.MouseMove, boundary, entry["modifiers"],
+                               pressure=pressure, device=entry.get("device"), timestamp=timestamp)
                     entry["last"] = boundary
-                self._send(side, QEvent.Type.MouseButtonRelease, entry["last"], entry["modifiers"])
+                self._send(side, QEvent.Type.MouseButtonRelease, entry["last"], entry["modifiers"],
+                           pressure=pressure, device=entry.get("device"), timestamp=timestamp)
                 entry["paused"] = True
             return True
         local = QPointF(*local)
-        entry["pressure"] = pressure
         if entry["paused"]:
             if entry["tool"] not in ("PEN", "MARKER", "ERASER", "LASER"):
                 return True
-            self._send(side, QEvent.Type.MouseButtonPress, local, entry["modifiers"], pressure=pressure, timestamp=timestamp)
+            self._send(side, QEvent.Type.MouseButtonPress, local, entry["modifiers"],
+                       pressure=pressure, device=entry.get("device"), timestamp=timestamp)
             entry["paused"] = False
         else:
-            self._send(side, QEvent.Type.MouseMove, local, entry["modifiers"], pressure=pressure, timestamp=timestamp)
+            self._send(side, QEvent.Type.MouseMove, local, entry["modifiers"],
+                       pressure=pressure, device=entry.get("device"), timestamp=timestamp)
         entry["last"] = local
         return True
 
@@ -535,7 +556,9 @@ class DualBoardCanvas(QWidget):
         self._mouse_down = False
 
     def _position(self, source, point):
-        return QPointF(source.mapTo(self, point.toPoint())) if source is not self else point
+        # Qt 6 has floating-point mapping overloads. Integer mapping quantizes
+        # high-resolution pen/touch samples before the realtime ink filter.
+        return source.mapTo(self, QPointF(point)) if source is not self else QPointF(point)
 
     @staticmethod
     def _synthetic_mouse(event):
@@ -547,7 +570,8 @@ class DualBoardCanvas(QWidget):
             pos = self._position(source, event.position())
             if event.type() == QEvent.Type.MouseButtonPress:
                 self.rejected.discard("mouse")
-                self._mouse_down = self.begin_contact("mouse", pos, modifiers=event.modifiers(), timestamp=event_time(event))
+                self._mouse_down = self.begin_contact("mouse", pos, modifiers=event.modifiers(),
+                                                     timestamp=event_time(event), device=event.pointingDevice())
             elif event.type() == QEvent.Type.MouseMove:
                 self.move_contact("mouse", pos, timestamp=event_time(event))
             elif event.type() == QEvent.Type.MouseButtonRelease:
@@ -562,7 +586,8 @@ class DualBoardCanvas(QWidget):
         pos = self._position(source, event.position())
         if event.type() == QEvent.Type.TabletPress:
             self.rejected.discard(contact)
-            if self.begin_contact(contact, pos, pressure=event.pressure(), modifiers=event.modifiers(), timestamp=event_time(event)):
+            if self.begin_contact(contact, pos, pressure=event.pressure(), modifiers=event.modifiers(),
+                                  timestamp=event_time(event), device=device):
                 self.canvases[self.contacts[contact]["side"]].palm_eraser.pen_event(event.type())
         elif event.type() == QEvent.Type.TabletMove:
             self.move_contact(contact, pos, pressure=event.pressure(), timestamp=event_time(event))
@@ -583,7 +608,7 @@ class DualBoardCanvas(QWidget):
         for point in event.points():
             contact = ("touch", device, point.id())
             # Qt can group both students' points into the first child's event.
-            pos = QPointF(self.mapFromGlobal(point.globalPosition().toPoint()))
+            pos = self.mapFromGlobal(point.globalPosition())
             state = point.state()
             if point.state() == QEventPoint.State.Pressed:
                 self.rejected.discard(contact)
@@ -666,7 +691,7 @@ class DualBoardCanvas(QWidget):
                                pressure=point.pressure(), device=event.pointingDevice(), timestamp=event_time(event))
                     entry["mouse"] = False
         frame = _LocalTouchFrame(event, kind, [point for _, point in items])
-        if canvas._handle_touch(frame):
+        if canvas._handle_touch(frame) or canvas.palm_eraser.follow_primary(frame):
             for entry, _ in items:
                 entry["mouse"] = False
             return
@@ -945,7 +970,10 @@ class DualBoardWindow(QWidget):
         self.workspace.setGeometry(self.rect())
         self.workspace.layout().activate()
         for panel in self.workspace.panels.values():
-            panel._sync_split_geometry()
+            if panel.auto_dock_controls:
+                panel._dock_main_controls()
+            else:
+                panel._sync_split_geometry()
             panel._position_page_rail()
         super().resizeEvent(event)
 
@@ -1000,7 +1028,9 @@ class DualBoardWindow(QWidget):
                 window.show()
             owner._bound_key = None
             owner.update_whiteboard_ui()
-        if not (owner is not None and getattr(owner, '_dual_practice', None) is not None
+            owner._dock_main_controls()
+        if not (owner is not None and not sip.isdeleted(owner)
+                and getattr(owner, '_dual_practice', None) is not None
                 and owner._teaching_suspended):
             self._root_windows = []
         super().hideEvent(event)

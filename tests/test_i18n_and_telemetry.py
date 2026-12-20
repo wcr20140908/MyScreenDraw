@@ -16,11 +16,11 @@ if str(ROOT) not in sys.path:
 
 class I18nCompletenessTests(unittest.TestCase):
     def test_all_languages_share_the_same_keys(self):
-        from i18n import TEXT, _LANGS, tr
+        from i18n import TEXT, _ALL_LANGS, tr
 
         base_keys = set(TEXT["zh"])
         self.assertTrue(base_keys)
-        for lang in _LANGS:
+        for lang in _ALL_LANGS:
             self.assertEqual(set(TEXT[lang]), base_keys, lang)
             for key, value in TEXT[lang].items():
                 self.assertIsInstance(value, str)

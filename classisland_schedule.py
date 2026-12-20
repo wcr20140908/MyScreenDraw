@@ -470,8 +470,9 @@ def load_profile(path: str | Path) -> ScheduleProfile:
 def profile_summary(profile: ScheduleProfile) -> str:
     limited = (not profile.supported or any(not p.supported or p.overlay or p.cycle_week for p in profile.plans)
                or any(not layout.supported for layout in profile.layouts))
-    suffix = "；含不支持或需外部轮周信息的规则，不确定时不保护" if limited else "；仅手动档案，不是实时同步"
-    return f"已导入：{len(profile.layouts)} 个时间表，{len(profile.plans)} 个课表{suffix}"
+    from i18n import tr, trf
+    summary = trf("ci_profile_summary", layouts=len(profile.layouts), plans=len(profile.plans))
+    return summary + "\n" + tr("ci_profile_limited" if limited else "ci_profile_manual")
 
 
 def _select_plan(profile, now, cycle_positions):

@@ -4,9 +4,11 @@
 
 MyScreenDraw is an open-source annotation, whiteboard, and classroom toolkit for Windows classroom touch displays. It can draw over slides, browsers, and desktop applications, or switch to a multi-page whiteboard for board work, imported material, and lesson exports.
 
-Current version **v6.5.0-beta.1** is published on GitHub and GitCode as a prerelease, with identical attachments. The beta asks three questions on your usual classroom display: **Can you read the toolbar over different backgrounds? Do strokes look right as you write and lift? Does palm erasing remove only what you intend?** Choose either update source and **Preview** in settings, or use the [GitHub release page](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) or [GitCode releases](https://gitcode.com/wcr20140908/MyScreenDraw/releases). See the [trial guide (Chinese)](docs/beta1-tryout.md) for setup, test steps, and what to report.
+Current version **v6.5.0-beta.2** (preview) improves image annotation, the dual whiteboard, pen shapes and the three-language interface. Images and ink share the full-screen canvas and transform together. Click Clear to remove annotations; hold it to remove the background image. Switching to the whiteboard and back preserves the image page. Width buttons sit to the right of the slider, and both dual-board canvases reach the screen bottom. See the [Beta 2 notes](release-notes-v6.5.0-beta.2.md) and [trial guide](docs/beta2-tryout.md), in Chinese.
 
-Try the new palm eraser and dual whiteboard lessons under **Tools → Software tutorials → Feature practice**. The lessons leave your original board alone. In regular use, choose **Two students** at the bottom right of the whiteboard. See the [6.5.0 development record (Chinese)](docs/development-6.5.0.md) for other changes, including solid geometry and ClassIsland integration.
+Choose **Preview** and either update source in settings, or download from [GitHub Beta 2](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.2) or [GitCode releases](https://gitcode.com/wcr20140908/MyScreenDraw/releases). Both platforms use the same ZIP, SHA-256 checksum and Ed25519 update descriptor. Package hashes and acceptance results are in the [publication record](docs/beta2-publication-2026-12-20.md). The interface supports Simplified Chinese, Traditional Chinese and English.
+
+Try the palm eraser and dual-whiteboard lessons under **Tools → Software tutorials → Feature practice**. Lessons use separate practice boards. For regular dual-board use, choose **Two students** at the bottom right of the whiteboard. See the [image and document-camera guide](docs/beta2-media-preview.md) for the new workflows.
 
 The latest stable release, **v6.4.0**, is available on GitHub and GitCode. Download links below still point to this stable release. See the [6.4.0 release notes (Chinese)](release-notes-v6.4.0.md). Both platforms provide identical ZIP, SHA-256, and Ed25519 update descriptor files, verified through public downloads.
 
@@ -21,7 +23,7 @@ See the [current guide](docs/user-guide.md) for installation and usage, or the [
 
 ## Download and install
 
-**Beta 1 trial:** [GitHub release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.1) · [GitHub Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip) · [GitCode Windows x64 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.5.0-beta.1/attach_files/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip/download) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.1/MyScreenDraw-v6.5.0-beta.1-windows-x64.zip.sha256). The links and instructions below are for the latest stable release.
+**Beta 2 trial:** [GitHub release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.5.0-beta.2) · [GitHub Windows x64 ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.2/MyScreenDraw-v6.5.0-beta.2-windows-x64.zip) · [GitCode Windows x64 ZIP](https://api.gitcode.com/api/v5/repos/wcr20140908/MyScreenDraw/releases/v6.5.0-beta.2/attach_files/MyScreenDraw-v6.5.0-beta.2-windows-x64.zip/download) · [SHA-256](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.5.0-beta.2/MyScreenDraw-v6.5.0-beta.2-windows-x64.zip.sha256). The links and instructions below are for the latest stable release.
 
 - [GitHub v6.4.0 release](https://github.com/wcr20140908/MyScreenDraw/releases/tag/v6.4.0)
 - [GitHub Windows x64 portable ZIP](https://github.com/wcr20140908/MyScreenDraw/releases/download/v6.4.0/MyScreenDraw-v6.4.0-windows-x64.zip)
@@ -36,11 +38,12 @@ The stable package does not require a separate Python installation. The Windows 
 
 ## Quick start
 
-- Choose **Annotation** to use the pen, fountain pen, brush, calligraphy pen, pencil, crayon, chalk, neon, dashed, rainbow, arrow, highlighter, or laser pointer over the current screen.
+- In the current development version, choose **Annotate → Soft pen** to write on the screen. Turn on **Speed-based width** under **Settings → Drawing** for thinner strokes as you write faster. Turn it off for a constant width. Save your color and width under **Settings → Pen presets → Soft pen**.
+- **Annotate** also offers Fountain pen, Brush, Calligraphy, Pencil, Crayon, Chalk, Neon, Dashed, Rainbow, Arrow, Highlighter and Laser.
 - Switch to **Whiteboard** for multiple pages, black/white board styles, infinite-board navigation, and PNG/PDF/SVG/EPS export.
 - File tools can save and open projects and import images or PDFs. Projects preserve pages, ink, text, formulas, views, and embedded media.
 - Classroom tools include rulers, set squares, a protractor, random name picker, timer, magnifier, spotlight, and multi-mode calculator.
-- The built-in teaching center provides offline practice in a separate application-owned environment. It is not an operating-system sandbox and does not prove compatibility with your physical touchscreen or classroom setup.
+- The built-in teaching center provides offline practice with separate boards, settings and progress in an application-owned environment.
 
 Press **F12** or the toolbar close button to hide the interface to the system tray. The process keeps running. Click the tray icon to restore it; use **Exit** from the tray menu and handle the save confirmation to quit completely.
 

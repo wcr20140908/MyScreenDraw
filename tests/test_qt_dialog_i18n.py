@@ -33,12 +33,12 @@ class QtDialogTranslationTests(unittest.TestCase):
             self.main.install_qt_translations(self.app)
         self.assertTrue(hasattr(self.app, "qtbase_translator"))
 
-    def test_all_eight_languages_have_packaged_qtbase_catalogs(self):
+    def test_all_supported_languages_have_packaged_qtbase_catalogs(self):
         from PyQt6.QtCore import QLibraryInfo
         from pathlib import Path
 
         root = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
-        for language in ("zh", "en", "fr", "es", "de", "ru", "ko", "ja"):
+        for language in ("zh", "zh_TW", "en"):
             with self.subTest(language=language):
                 code = "zh_CN" if language == "zh" else language
                 self.assertTrue((root / f"qtbase_{code}.qm").is_file())
@@ -69,10 +69,7 @@ class QtDialogTranslationTests(unittest.TestCase):
     def test_each_language_changes_standard_dialog_open_button(self):
         from PyQt6.QtWidgets import QFileDialog, QPushButton
 
-        expected = {
-            "zh": "打开(&O)", "en": "&Open", "fr": "&Ouvrir", "es": "&Abrir",
-            "de": "&Öffnen", "ru": "&Открыть", "ko": "열기(&O)", "ja": "開く(&O)",
-        }
+        expected = {"zh": "\u6253\u5f00(&O)", "zh_TW": "\u958b\u555f(&O)", "en": "&Open"}
         for language, text in expected.items():
             with self.subTest(language=language):
                 self._install(language)

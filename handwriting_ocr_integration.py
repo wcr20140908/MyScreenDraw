@@ -31,6 +31,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
+from i18n import tr
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QDialog, QWidget
@@ -41,8 +42,6 @@ from handwriting_ocr_ui import (
     HandwritingOCRProgressDialog, HandwritingOCRSettingsDialog,
 )
 
-STALE_MESSAGE = "页面或选中笔迹已变化，未插入识别文字；原笔迹保留。"
-INSERT_FAILED_MESSAGE = "文档未接受文字插入；原笔迹保留，请手动输入。"
 
 
 @dataclass(frozen=True)
@@ -136,7 +135,7 @@ class HandwritingOCRAdapter(QObject):
         self.cancel(_notify_review=False)
         context = _SelectionContext(page_id, revision)
         if not self._context_is_current(context):
-            self.status_changed.emit(STALE_MESSAGE)
+            self.status_changed.emit(tr('ocr_stale'))
             return None
         try:
             prepared = _prepare_image(selected_ink)
@@ -153,7 +152,7 @@ class HandwritingOCRAdapter(QObject):
             self._progress.rejected.connect(self.cancel)
             self._prepare_dialog(self._progress)
             self._progress.show()
-        self.status_changed.emit("正在本地校验与识别选中笔迹；原笔迹保留。")
+        self.status_changed.emit(tr('ocr_processing'))
         return self._request_id
 
     def _close_progress(self) -> None:
@@ -166,7 +165,7 @@ class HandwritingOCRAdapter(QObject):
     def _on_result(self, request_id: int, result: OCRResult) -> None:
         if not self.is_request_current(request_id):
             self.cancel()
-            self.status_changed.emit(STALE_MESSAGE)
+            self.status_changed.emit(tr('ocr_stale'))
             return
         self._close_progress()
         if self._automatic:
@@ -177,7 +176,7 @@ class HandwritingOCRAdapter(QObject):
                 self.automatic_finished.emit(self._insertion_succeeded)
             else:
                 self.cancel()
-                self.status_changed.emit("自动识别结果不确定；原笔迹保留，可框选后点“识”校对。")
+                self.status_changed.emit(tr('ocr_auto_uncertain'))
                 self.automatic_finished.emit(False)
             return
         self.status_changed.emit(result.message)
@@ -220,18 +219,18 @@ class HandwritingOCRAdapter(QObject):
         current = request_id == self._request_id and self._context_is_current(context)
         self._context, self._request_id, self._selected_ink = None, None, None
         if not current:
-            self.status_changed.emit(STALE_MESSAGE)
+            self.status_changed.emit(tr('ocr_stale'))
             return
         try:
             accepted = self._insert_callback(text, context.page_id, context.revision)
         except Exception:
-            self.status_changed.emit(INSERT_FAILED_MESSAGE)
+            self.status_changed.emit(tr('ocr_insert_failed'))
             return
         if accepted is False:
-            self.status_changed.emit(INSERT_FAILED_MESSAGE)
+            self.status_changed.emit(tr('ocr_insert_failed'))
             return
         self._insertion_succeeded = True
-        self.status_changed.emit("已替换所选笔迹为文本，可撤销。" if self._output_mode == "replace" else "已插入识别文本；原笔迹保留。")
+        self.status_changed.emit(tr('ocr_replaced') if self._output_mode == "replace" else tr('ocr_inserted'))
         self.inserted.emit()
 
     @pyqtSlot()
@@ -269,7 +268,7 @@ class HandwritingOCRAdapter(QObject):
             self.cancel()
             self.bundle_dir = dialog.selected_bundle_dir
             self.settings_changed.emit(str(self.bundle_dir))
-            self.status_changed.emit("已配置模型目录；模型与实际推理尚未验证。")
+            self.status_changed.emit(tr('ocr_model_configured'))
         self._settings = None
         dialog.deleteLater()
 

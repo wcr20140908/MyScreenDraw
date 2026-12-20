@@ -603,7 +603,7 @@ class EditorTests(unittest.TestCase):
 
 
 class LocalizationTests(unittest.TestCase):
-    def test_editor_keys_have_eight_languages_without_placeholders(self):
+    def test_editor_keys_have_two_languages_without_placeholders(self):
         from i18n import TEXT, _LANGS
 
         for lang in _LANGS:

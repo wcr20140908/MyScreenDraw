@@ -163,7 +163,8 @@ def _emit_segment(L, seg, height: int, board_style: str, dash_offset: float = 0.
 def _emit_ink(L, segments, height, board_style):
     from PyQt6.QtCore import QLineF
     from ink_stroke import ink_outline
-    path = ink_outline([{"line": QLineF(*s["p1"], *s["p2"]), "ink": s["ink"]} for s in segments])
+    path = ink_outline([{"line": QLineF(*s["p1"], *s["p2"]), "ink": s["ink"],
+                         "style": s.get("style"), "options": s.get("options", {})} for s in segments])
     color = _blend_color(segments[0].get("color", "#000000"), board_style)
     L.extend([f"{_fmt(color[0])} {_fmt(color[1])} {_fmt(color[2])} setrgbcolor", "newpath"])
     index = 0

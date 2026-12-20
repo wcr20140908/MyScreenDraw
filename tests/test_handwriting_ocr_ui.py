@@ -4,7 +4,8 @@ import threading
 import time
 
 import pytest
-from PyQt6.QtCore import QThread
+from PyQt6.QtCore import QThread, Qt
+from i18n import tr, trf
 from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QApplication, QDialog
 
@@ -42,7 +43,7 @@ def test_correction_multiline_plain_text_low_confidence_and_explicit_insert(app)
     dialog.text_confirmed.connect(lambda ident, text: emitted.append((ident, text)))
     assert dialog.editor.toPlainText() == "合成\n测试"
     assert "低置信" in dialog.confidence_label.text()
-    assert "原笔迹" in dialog.preservation_label.text()
+    assert dialog.preservation_label.text() == tr("ocr_keep_ink")
     assert not dialog.confirmed_text
     dialog.editor.setPlainText("人工修正\n<b>只是文字</b>")
     dialog.accept()
@@ -209,17 +210,28 @@ def test_request_guard_exception_fails_closed_in_qt_confirmation(app):
     dialog.deleteLater()
 
 
-def test_settings_invalid_directory_cannot_be_accepted_and_valid_only_configures(app, tmp_path):
+@pytest.mark.parametrize("language", ["zh", "en", "zh_TW"])
+def test_settings_invalid_directory_cannot_be_accepted_and_valid_only_configures(
+        app, tmp_path, monkeypatch, language):
+    import i18n
+    monkeypatch.setattr(i18n, "CURRENT", language)
     dialog = ui.HandwritingOCRSettingsDialog("https://example.invalid/models")
     dialog.accept()
     assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.model_label.text() == tr("ocr_local_only")
     dialog.bundle_edit.setText(str(tmp_path))
     dialog.accept()
     assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog.model_label.text() == tr("ocr_folder_missing")
     (tmp_path / "manifest.json").write_text("{}", encoding="utf-8")
+    changed = []
+    dialog.bundle_edit.textChanged.connect(changed.append)
     dialog.accept()
     assert dialog.result() == QDialog.DialogCode.Accepted
-    assert "未验证" in dialog.model_label.text()  # Presence is explicitly NOT integrity/inference readiness.
+    assert not changed  # The same path becomes valid without a textChanged signal.
+    assert dialog.selected_bundle_dir == str(tmp_path.resolve())
+    # Presence configures a folder; it does NOT verify models or inference.
+    assert dialog.model_label.text() == tr("ocr_model_configured")
     dialog.deleteLater()
 
 
@@ -239,6 +251,7 @@ def test_settings_runtime_location_is_read_only_not_a_python_shell_entry(app):
     import sys
     dialog = ui.HandwritingOCRSettingsDialog()
     assert sys.prefix in dialog.runtime_path_label.text()
-    assert "当前进程" in dialog.runtime_path_label.text()
+    assert dialog.runtime_path_label.text() == trf("ocr_runtime_path", path=sys.prefix)
+    assert dialog.runtime_path_label.textFormat() == Qt.TextFormat.PlainText
     assert not hasattr(dialog, "interpreter_edit")
     dialog.deleteLater()

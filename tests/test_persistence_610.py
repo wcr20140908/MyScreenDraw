@@ -162,7 +162,7 @@ class ProjectWriterTests(unittest.TestCase):
         data = project()
         data["metadata"] = {"title": "汉字"}
         raw = json.dumps(persistence.normalize_project_data(data, kind=persistence.PROJECT_KIND),
-                         ensure_ascii=False, indent=2, allow_nan=False).encode("utf-8")
+                         ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
         with patch.object(persistence, "MAX_PROJECT_BYTES", len(raw)):
             persistence.atomic_write_project(path, data)
         self.assertEqual(len(Path(path).read_bytes()), len(raw))
@@ -223,6 +223,17 @@ class ProjectWriterTests(unittest.TestCase):
             persistence.atomic_write_autosave(path, project(image="broken",
                                         kind=persistence.AUTOSAVE_KIND))
         self.assertFalse(Path(path).exists())
+        self.assert_no_temp()
+
+    def test_generated_writer_keeps_runtime_payload_limits(self):
+        path = self.path("lesson.msd")
+        persistence.atomic_write_project(path, project())
+        original = Path(path).read_bytes()
+        data = project()
+        data["pages"][0]["texts"] = [{"text": "x" * 100001}]
+        with self.assertRaises(ValueError):
+            persistence.atomic_write_generated_project(path, data)
+        self.assertEqual(Path(path).read_bytes(), original)
         self.assert_no_temp()
 
     def test_duplicate_page_id_is_rejected_for_copy(self):

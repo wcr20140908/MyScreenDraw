@@ -60,8 +60,8 @@ function Invoke-Smoke([string]$Executable, [string]$Directory) {
 }
 
 $version = (& python -c "from version import VERSION; print(VERSION)").Trim()
-if ($LASTEXITCODE -ne 0 -or $version -ne "6.5.0-beta.1") {
-    throw "Development build requires version 6.5.0-beta.1, found '$version'"
+if ($LASTEXITCODE -ne 0 -or $version -ne "6.5.0-beta.2") {
+    throw "Development build requires version 6.5.0-beta.2, found '$version'"
 }
 
 # Never package checked-out runtime data or stale PyInstaller output.
@@ -137,7 +137,7 @@ $required = @(
     "_internal\_cffi_backend.cp311-win_amd64.pyd",
     "_internal\cryptography\hazmat\bindings\_rust.pyd"
 )
-$required += @('zh_CN', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja') | ForEach-Object {
+$required += @('zh_CN', 'zh_TW', 'en') | ForEach-Object {
     "_internal\PyQt6\Qt6\translations\qtbase_$_.qm"
 }
 foreach ($relative in $required) {

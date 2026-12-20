@@ -34,6 +34,7 @@ import stat
 import threading
 from typing import Callable
 
+from i18n import tr
 from PyQt6.QtCore import QPointF, Qt
 from PyQt6.QtGui import QColor, QImage, QPainter, QPolygonF
 
@@ -62,16 +63,9 @@ class OCRCode(str, Enum):
     NO_TEXT = "no_text"
 
 
-SAFE_MESSAGES = {
-    OCRCode.OK: "识别完成，请人工核对后插入；原笔迹保留。",
-    OCRCode.CANCELLED: "识别已取消；原笔迹保留。",
-    OCRCode.INVALID_IMAGE: "选中的笔迹图像无效或过大，请缩小选区；原笔迹保留。",
-    OCRCode.INVALID_BUNDLE: "离线 PP-OCRv5 模型包缺失或校验失败；原笔迹保留。",
-    OCRCode.DEPENDENCY_MISSING: "离线识别未就绪：缺少 numpy、rapidocr==3.10.0 或 onnxruntime 运行依赖；原笔迹保留。",
-    OCRCode.UNSUPPORTED_RUNTIME: "离线识别未就绪：仅支持 rapidocr==3.10.0 与 ONNX Runtime CPU；原笔迹保留。",
-    OCRCode.INFERENCE_FAILED: "离线识别失败，未生成可用结果，请手动输入；原笔迹保留。",
-    OCRCode.NO_TEXT: "未识别出可用文字，请调整选区或手动输入；原笔迹保留。",
-}
+def safe_message(code: OCRCode) -> str:
+    return tr('ocr_' + code.value)
+
 
 
 @dataclass(frozen=True)
@@ -98,7 +92,7 @@ class OCRResult:
 
     @property
     def message(self) -> str:
-        return SAFE_MESSAGES[self.code]
+        return safe_message(self.code)
 
     @property
     def low_confidence(self) -> bool:
@@ -119,8 +113,8 @@ class RuntimeStatus:
     @property
     def message(self) -> str:
         if self.available:
-            return "依赖已检测；模型、DLL 与实际离线推理尚未验证。"
-        return SAFE_MESSAGES[self.code]
+            return tr('ocr_runtime_detected')
+        return safe_message(self.code)
 
 
 def probe_runtime() -> RuntimeStatus:
@@ -139,7 +133,7 @@ def probe_runtime() -> RuntimeStatus:
 class BundleValidationError(ValueError):
     """Contains only a fixed safe message, never an offending path/content."""
     def __init__(self):
-        super().__init__(SAFE_MESSAGES[OCRCode.INVALID_BUNDLE])
+        super().__init__(safe_message(OCRCode.INVALID_BUNDLE))
 
 
 class _Cancelled(Exception):

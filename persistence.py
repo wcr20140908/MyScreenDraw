@@ -43,6 +43,21 @@ POLY_POINT_COUNTS = {
 RECT_TYPES = {"CUBE", "CUBOID", "CYLINDER", "CONE"}
 
 
+class ProjectValidationError(ValueError):
+    """Keep diagnostics independent of the language selected by the UI."""
+    def __init__(self, reason, key="project_invalid_format", **values):
+        super().__init__(reason)
+        self.key = key
+        self.values = values
+
+
+def _size_error(reason, maximum):
+    for unit, scale in (("MiB", 1024**2), ("KiB", 1024)):
+        if maximum >= scale and maximum % scale == 0:
+            return ProjectValidationError(reason, "project_size_limit", limit=f"{maximum // scale} {unit}")
+    return ProjectValidationError(reason, "project_size_limit", limit=f"{maximum} B")
+
+
 def ensure_file_size(path: str, maximum: int = MAX_PROJECT_BYTES) -> None:
     """Reject an oversized project before json.load allocates it in memory."""
     try:
@@ -50,7 +65,7 @@ def ensure_file_size(path: str, maximum: int = MAX_PROJECT_BYTES) -> None:
     except OSError:
         raise
     if size > maximum:
-        raise ValueError(f"项目文件过大（上限 {maximum // (1024 * 1024)} MiB）")
+        raise _size_error(f"项目文件过大（上限 {maximum // (1024 * 1024)} MiB）", maximum)
 
 
 def atomic_write_json(path: str, data: Any, *, indent: int = 2) -> None:
@@ -102,29 +117,74 @@ def atomic_write_json_gz(path: str, data: Any, *, compresslevel: int = 6) -> Non
         raise
 
 
+# The normalized payload is already bounded to MAX_PROJECT_BYTES by contract.
+# Let the C JSON encoder produce one compact UTF-8 buffer: it avoids nearly a
+# million Python generator/write calls on dense handwriting projects. The cap
+# still applies before the bytes reach the destination file.
 def _write_bounded_json(stream: Any, encoder: json.JSONEncoder, data: dict) -> None:
-    total = 0
-    for chunk in encoder.iterencode(data):
-        encoded = chunk.encode("utf-8")
-        total += len(encoded)
-        if total > MAX_PROJECT_BYTES:
-            raise ValueError("Project JSON exceeds reader's uncompressed size limit")
-        stream.write(encoded)
+    encoded = encoder.encode(data).encode("utf-8")
+    if len(encoded) > MAX_PROJECT_BYTES:
+        raise _size_error("Project JSON exceeds reader's uncompressed size limit", MAX_PROJECT_BYTES)
+    stream.write(encoded)
 
+def _atomic_write_project_payload(path: str, data: Any, *, kind: str, compressed: bool,
+                                  validated: bool = False) -> None:
+    """Write a validated payload atomically to a same-directory temp file.
 
-def _atomic_write_project_payload(path: str, data: Any, *, kind: str, compressed: bool) -> None:
-    """Validate first; stream bounded JSON to a same-directory temporary file.
-
-    Both the disk file and its decompressed JSON must fit the reader's limit.
-    The generic atomic_write_json* helpers are still for configs/legacy callers.
+    Public callers always validate. The application save path can set
+    ``validated`` because it just built the payload from its own typed runtime
+    objects; autosave deliberately validates again in its worker.
     """
-    normalized = normalize_project_data(data, kind=kind)
+    if validated:
+        if (not isinstance(data, dict) or not isinstance(data.get("pages"), list)
+                or not 1 <= len(data["pages"]) <= MAX_PAGES):
+            raise ProjectValidationError("Invalid generated project page count", "project_invalid_pages", limit=MAX_PAGES)
+        page_ids = set()
+        image_page_seen = False
+        for page_number, page in enumerate(data["pages"], 1):
+            if not isinstance(page, dict):
+                raise ProjectValidationError("Invalid generated page", "project_invalid_page", page=page_number)
+            page_id = page.get("page_id")
+            if page_id is not None and (not isinstance(page_id, str) or page_id in page_ids):
+                raise ProjectValidationError("Invalid or duplicate generated page ID", "project_invalid_page", page=page_number)
+            if page_id is not None:
+                page_ids.add(page_id)
+            if page.get("image_annotation") is True:
+                if image_page_seen:
+                    raise ProjectValidationError("Duplicate generated image page", "project_invalid_page", page=page_number)
+                image_page_seen = True
+            objects_by_key = {}
+            for key, maximum in (("segments", MAX_SEGMENTS_PER_PAGE), ("texts", MAX_TEXTS_PER_PAGE),
+                                 ("shapes", MAX_SHAPES_PER_PAGE), ("images", MAX_IMAGES_PER_PAGE)):
+                objects = page.get(key, [])
+                if not isinstance(objects, list) or len(objects) > maximum:
+                    raise ProjectValidationError("Generated page exceeds object limit", "project_invalid_page", page=page_number)
+                objects_by_key[key] = objects
+            if any(not isinstance(item, dict) or not isinstance(item.get("text", ""), str)
+                   or len(item.get("text", "")) > 100000 for item in objects_by_key["texts"]):
+                raise ProjectValidationError("Generated text exceeds size limit", "project_invalid_page", page=page_number)
+            total_poly_points = 0
+            for shape in objects_by_key["shapes"]:
+                if shape.get("kind") == "poly":
+                    points = shape.get("points")
+                    if not isinstance(points, list) or len(points) > MAX_POLY_POINTS:
+                        raise ProjectValidationError("Generated shape exceeds point limit", "project_invalid_page", page=page_number)
+                    total_poly_points += len(points)
+            if total_poly_points > MAX_TOTAL_POLY_POINTS:
+                raise ProjectValidationError("Generated page exceeds point limit", "project_invalid_page", page=page_number)
+            for image in objects_by_key["images"]:
+                encoded = image.get("data") if isinstance(image, dict) else None
+                if not isinstance(encoded, str) or not encoded or len(encoded) > MAX_IMAGE_DATA_BYTES:
+                    raise ProjectValidationError("Generated image exceeds size limit", "project_invalid_page", page=page_number)
+        normalized = dict(data)
+    else:
+        normalized = normalize_project_data(data, kind=kind)
     # _revision is a runtime thumbnail cache, not persisted page state.
     normalized["pages"] = [{k: v for k, v in page.items() if k != "_revision"}
                            for page in normalized["pages"]]
-    encoder = json.JSONEncoder(ensure_ascii=False, indent=None if compressed else 2,
-                               separators=(",", ":") if compressed else None,
-                               allow_nan=False)
+    # Whitespace is not part of the project format. Compact JSON enables the
+    # native encoder on the bounded fast path and reduces bytes read/written.
+    encoder = json.JSONEncoder(ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     directory = os.path.dirname(os.path.abspath(path)) or "."
     os.makedirs(directory, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", suffix=".tmp", dir=directory)
@@ -136,7 +196,7 @@ def _atomic_write_project_payload(path: str, data: Any, *, kind: str, compressed
             else:
                 _write_bounded_json(raw, encoder, normalized)
             if raw.tell() > MAX_PROJECT_BYTES:
-                raise ValueError("Project file exceeds reader's on-disk size limit")
+                raise _size_error("Project file exceeds reader's on-disk size limit", MAX_PROJECT_BYTES)
             raw.flush()
             os.fsync(raw.fileno())
         os.replace(temporary, path)
@@ -149,8 +209,22 @@ def _atomic_write_project_payload(path: str, data: Any, *, kind: str, compressed
 
 
 def atomic_write_project(path: str, data: Any) -> None:
-    """Atomically write a validated, reader-compatible plain .msd project."""
+    """Validate and atomically write a reader-compatible plain .msd project."""
     _atomic_write_project_payload(path, data, kind=PROJECT_KIND, compressed=False)
+
+
+def atomic_write_generated_project(path: str, data: Any) -> None:
+    """Fast writer for pages freshly encoded from the application's runtime model.
+
+    The runtime serializers own the field/value invariants; this path still
+    enforces page/object/image and file-size limits and atomic replacement.
+    External/imported data must use ``atomic_write_project`` and its full
+    structural, geometry, duplicate-ID and image-decode validation.
+    """
+    if not isinstance(data, dict) or data.get("kind") != PROJECT_KIND:
+        raise ProjectValidationError("Invalid generated project kind")
+    _atomic_write_project_payload(path, data, kind=PROJECT_KIND, compressed=False,
+                                  validated=True)
 
 
 def atomic_write_autosave(path: str, data: Any) -> None:
@@ -172,7 +246,7 @@ def read_json_maybe_gz(path: str) -> Any:
         else:
             payload = raw.read(MAX_PROJECT_BYTES + 1)
     if len(payload) > MAX_PROJECT_BYTES:
-        raise ValueError("项目解压后大小超出限制")
+        raise _size_error("项目解压后大小超出限制", MAX_PROJECT_BYTES)
     return json.loads(payload.decode("utf-8"))
 
 
@@ -196,11 +270,13 @@ def _finite_number(value: Any) -> bool:
 
 
 def _bounded_number(value: Any, low: float = -MAX_ABS_COORD, high: float = MAX_ABS_COORD) -> bool:
-    return _finite_number(value) and low <= float(value) <= high
+    # All bounds are finite; the inclusive test also rejects NaN and infinities.
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high
 
 
 def _point(value: Any) -> bool:
-    return isinstance(value, (list, tuple)) and len(value) == 2 and all(_bounded_number(v) for v in value)
+    return (isinstance(value, (list, tuple)) and len(value) == 2
+            and _bounded_number(value[0]) and _bounded_number(value[1]))
 
 
 def _color(value: Any) -> bool:
@@ -243,6 +319,8 @@ def validate_page_data(page: Any) -> tuple[bool, str]:
     if "name" in page and (not isinstance(page["name"], str) or len(page["name"]) > 256):
         return False, "Invalid page name"
 
+    if 'image_annotation' in page and not isinstance(page['image_annotation'], bool):
+        return False, 'Invalid normal image page marker'
     if "view" in page:
         view = page["view"]
         if (not isinstance(view, dict) or set(view) != {"x", "y", "zoom"}
@@ -370,24 +448,29 @@ def validate_page_data(page: Any) -> tuple[bool, str]:
 
 def normalize_project_data(data: Any, *, kind: str | None = None) -> dict[str, Any]:
     if not isinstance(data, dict):
-        raise ValueError("项目顶层必须是对象")
+        raise ProjectValidationError("项目顶层必须是对象")
     pages = data.get("pages")
     if pages is None:
         if all(k in data for k in ("segments", "texts", "shapes")):
             pages = [data]
         else:
-            raise ValueError("项目缺少 pages")
+            raise ProjectValidationError("项目缺少 pages", "project_invalid_pages", limit=MAX_PAGES)
     if not isinstance(pages, list) or not pages or len(pages) > MAX_PAGES:
-        raise ValueError("项目 pages 无效")
+        raise ProjectValidationError("项目 pages 无效", "project_invalid_pages", limit=MAX_PAGES)
     page_ids: set[str] = set()
-    for page in pages:
+    image_page_seen = False
+    for page_number, page in enumerate(pages, 1):
         ok, reason = validate_page_data(page)
         if not ok:
-            raise ValueError(reason)
+            raise ProjectValidationError(reason, "project_invalid_page", page=page_number)
+        if page.get('image_annotation') is True:
+            if image_page_seen:
+                raise ProjectValidationError('Duplicate normal image page', 'project_invalid_page', page=page_number)
+            image_page_seen = True
         page_id = page.get("page_id")
         if page_id is not None:
             if page_id in page_ids:
-                raise ValueError("Duplicate page ID")
+                raise ProjectValidationError("Duplicate page ID", "project_invalid_page", page=page_number)
             page_ids.add(page_id)
     current = data.get("current_page", 0)
     if not isinstance(current, int) or isinstance(current, bool):
@@ -397,13 +480,13 @@ def normalize_project_data(data: Any, *, kind: str | None = None) -> dict[str, A
     except (TypeError, ValueError):
         schema_version = SCHEMA_VERSION
     if schema_version < 1 or schema_version > SCHEMA_VERSION:
-        raise ValueError("项目格式版本不受支持")
+        raise ProjectValidationError("项目格式版本不受支持", "project_unsupported_version")
     actual_kind = data.get("kind")
     expected_kind = kind
     if expected_kind is not None and actual_kind is not None and actual_kind != expected_kind:
-        raise ValueError("项目类型不匹配")
+        raise ProjectValidationError("项目类型不匹配")
     if actual_kind is not None and actual_kind not in (PROJECT_KIND, AUTOSAVE_KIND):
-        raise ValueError("项目类型无效")
+        raise ProjectValidationError("项目类型无效")
     return {
         "schema_version": schema_version,
         "kind": actual_kind or expected_kind or PROJECT_KIND,

@@ -290,6 +290,18 @@ class PowerPointComBackend:
             view = show.View
             if int(view.Slide.SlideID) != command.expected_slide_id:
                 return PptCommandResult(command.request_id, "stale", "ppt_slide_stale")
+            if command.operation in ("next", "previous"):
+                # A toolbar click can put Office into ppSlideShowPaused (2).
+                # Next then advances builds but silently stalls at the page edge.
+                try:
+                    paused_by_focus = view.State == 2 and show.Active == 0
+                except Exception:
+                    paused_by_focus = False  # optional on older Office bridges
+                if paused_by_focus:
+                    show.Activate()
+                    if (_window_handle(show) != info.show_hwnd
+                            or int(view.Slide.SlideID) != command.expected_slide_id):
+                        return PptCommandResult(command.request_id, "stale", "ppt_target_stale")
             if command.operation == "next":
                 view.Next()
             elif command.operation == "previous":

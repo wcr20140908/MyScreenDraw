@@ -14,10 +14,13 @@ BASE_TESTS = (
     "tests/test_runtime_isolation.py",
 )
 FEATURE_TESTS = (
+    ('media_workspace.py', 'tests/test_media_workspace.py'),
     ("main.py", "tests/test_image_import_responsiveness.py"),
     ("chalk_texture.py", "tests/test_chalk_texture.py"),
     ("chalk_texture.py", "tests/test_chalk_rendering.py"),
     ("ink_stroke.py", "tests/test_realtime_ink.py"),
+    ("ink_stroke.py", "tests/test_soft_ink.py"),
+    ("ink_stroke.py", "tests/test_distinct_nibs.py"),
     ("main.py", "tests/test_submenu_theme.py"),
     ("classisland_plugin_install.py", "tests/test_classisland_plugin_install.py"),
     ("classisland_integration.py", "tests/test_classisland_preflight_recovery.py"),
@@ -41,8 +44,12 @@ FEATURE_TESTS = (
     ("geometry_lab.py", "tests/test_geometry_exercise.py"),
     ("main.py", "tests/test_settings_native_findings.py"),
     ("dual_whiteboard.py", "tests/test_dual_whiteboard.py"),
+    ("dual_whiteboard.py", "tests/test_dual_whiteboard_regressions.py"),
+    ("app_lifecycle.py", "tests/test_dialog_stack_regressions.py"),
     ("dual_whiteboard.py", "tests/test_features650_workflows.py"),
     ("palm_eraser_qt.py", "tests/test_palm_eraser_integration.py"),
+    ("palm_eraser.py", "tests/test_palm_eraser.py"),
+    ("palm_eraser_qt.py", "tests/test_palm_edge.py"),
     ("palm_eraser_settings.py", "tests/test_palm_eraser_settings.py"),
     ("palm_eraser_qt.py", "tests/test_palm_eraser_workflows.py"),
     ("automation_bridge.py", "tests/test_automation_bridge.py"),
@@ -73,6 +80,11 @@ FEATURE_TESTS = (
     ("page_list.py", "tests/test_thumbnail_stability.py"),
     ("wrapping_controls.py", "tests/test_wrapping_controls.py"),
     ("settings_navigation.py", "tests/test_settings_navigation.py"),
+    ("toolbar_placement.py", "tests/test_toolbar_auto_dock.py"),
+    ("localization_copy.py", "tests/test_localized_controls.py"),
+    ("localization_copy.py", "tests/test_localization_semantics.py"),
+    ("localization_copy.py", "tests/test_beta2_hardcoded_ui.py"),
+    ("teaching/interface_copy.py", "tests/test_beta2_teaching_localization.py"),
     ("software_guard.py", "tests/test_software_guard.py"),
     ("software_guard.py", "tests/test_software_guard_process_names.py"),
     ("software_guard_ui.py", "tests/test_software_guard_ui.py"),
@@ -84,6 +96,7 @@ FEATURE_TESTS = (
     ("ppt_com.py", "tests/test_ppt_com.py"),
     ("ppt_ui.py", "tests/test_ppt_ui.py"),
     ("ppt_integration.py", "tests/test_ppt_integration.py"),
+    ("ppt_integration.py", "tests/test_ppt_media_handoff.py"),
 )
 
 

@@ -17,8 +17,13 @@ def place_aid(host, aid):
     area = host.presenter._available_geometry(canvas).intersected(viewport).adjusted(16, 16, -16, -16)
     if area.isEmpty():
         return
-    obstacles = (*host._layout_obstacles(), host.presenter.controller.frameGeometry(),
-                 *(view_bounds(canvas, other).adjusted(-24, -24, 24, 24) for other in canvas.aids))
+    # Older instruments and chrome cannot move to make space. The controller
+    # can: its next refresh protects the newly added aid, so prefer covering
+    # that movable card to covering a user-adjusted instrument.
+    fixed_obstacles = (*host._layout_obstacles(),
+                       *(view_bounds(canvas, other).adjusted(-24, -24, 24, 24) for other in canvas.aids))
+    controller = host.presenter.controller.frameGeometry()
+    obstacles = (*fixed_obstacles, controller)
     original_scale = aid['scale']
     # Keep handle spacing usable: close/rotate centers are only 30 local pixels apart.
     scales = (original_scale,) if aid['kind'] == 'ruler' else (
@@ -27,19 +32,22 @@ def place_aid(host, aid):
     for scale in scales:
         aid['scale'] = scale
         bounds = view_bounds(canvas, aid)
-        target = controller_geometry(QRect(), bounds.size(), area, gap=24, obstacles=obstacles)
-        # Instruments are not widgets: a clamped rectangle must not silently
-        # shrink a physical ruler or claim that an oversized instrument fits.
-        target.setSize(bounds.size())
-        visible = target.intersected(area)
-        covered = target.width() * target.height() - visible.width() * visible.height()
-        for obstacle in obstacles:
-            overlap = target.intersected(obstacle)
-            covered += overlap.width() * overlap.height() if not overlap.isEmpty() else 0
-        candidates.append((covered, scale, target, bounds))
-        if covered == 0:
+        for blockers in (obstacles, fixed_obstacles):
+            target = controller_geometry(QRect(), bounds.size(), area, gap=24, obstacles=blockers)
+            # Instruments are not widgets: a clamped rectangle must not silently
+            # shrink a physical ruler or claim that an oversized instrument fits.
+            target.setSize(bounds.size())
+            visible = target.intersected(area)
+            covered = target.width() * target.height() - visible.width() * visible.height()
+            for obstacle in fixed_obstacles:
+                overlap = target.intersected(obstacle)
+                covered += overlap.width() * overlap.height() if not overlap.isEmpty() else 0
+            overlap = target.intersected(controller)
+            card_covered = overlap.width() * overlap.height() if not overlap.isEmpty() else 0
+            candidates.append((covered, card_covered, scale, target, bounds))
+        if any(covered == card_covered == 0 for covered, card_covered, *_ in candidates):
             break
-    _, scale, target, bounds = min(candidates, key=lambda row: (row[0], -row[1]))
+    _, _, scale, target, bounds = min(candidates, key=lambda row: (row[0], row[1], -row[2]))
     aid['scale'] = scale
     delta = QPointF(target.topLeft() - bounds.topLeft())
     aid['pos'] = canvas.to_document(canvas.to_view(aid['pos']) + delta)

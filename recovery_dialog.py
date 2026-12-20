@@ -11,6 +11,8 @@ from typing import Callable, Sequence
 
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
+
+from themed_controls import controls_stylesheet, theme_palette
 from PyQt6.QtWidgets import (QComboBox, QDialog, QHBoxLayout, QLabel, QListWidget,
                              QPushButton, QVBoxLayout, QWidget)
 
@@ -45,6 +47,25 @@ class RecoveryDialog(QDialog):
         self.selected_path: str | Path | None = None
         self._preview_state: tuple[str, int, int] | None = None
         self.setWindowTitle(_label("recovery_title"))
+        theme = getattr(parent, "theme", None)
+        if isinstance(theme, dict):
+            self.setPalette(theme_palette(theme))
+            self.setStyleSheet(f"""
+                QDialog {{ background-color: {theme['panel']}; color: {theme['text']}; }}
+                QLabel {{ color: {theme['text']}; }}
+                QComboBox, QListWidget {{
+                    background-color: {theme['panel']}; color: {theme['text']};
+                    border: 1px solid {theme['accent']}; border-radius: 5px;
+                }}
+                QPushButton {{
+                    background-color: {theme['button']}; color: {theme['text']};
+                    border: 1px solid {theme['accent']}; border-radius: 5px;
+                    padding: 6px 12px; min-height: 28px;
+                }}
+                QPushButton:hover {{ background-color: {theme['button_hover']}; }}
+                QPushButton:checked {{ background-color: {theme['accent']}; color: {theme['active_text']}; }}
+                QListWidget::item:selected {{ background-color: {theme['accent']}; color: {theme['active_text']}; }}
+            """ + controls_stylesheet(theme))
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(_label("recovery_intro")))

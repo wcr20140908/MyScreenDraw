@@ -251,7 +251,8 @@ class ClassIslandIntegration(QObject):
             if self.widget is not None:
                 self.widget.set_value(self.config)
                 self.widget.set_profile(self.scheduler.profile)
-                self.widget.error_label.setText("保存失败，未应用本次更改。请检查本地数据目录。")
+                from i18n import tr
+                self.widget.error_label.setText(tr("ci_save_failed"))
             return False
         self.config, self.scheduler.profile = new_config, new_profile
         self._rotation, self._rotation_week = rotations, week
@@ -278,32 +279,35 @@ class ClassIslandIntegration(QObject):
         self.widget.set_cycle_positions(self.cycle_positions())
         self.widget.setEnabled(self.enabled)
         if not self.storage_ok:
-            self.widget.error_label.setText("本地档案不可读，课间保护已放行。请重新导入档案并设置密码。")
+            from i18n import tr
+            self.widget.error_label.setText(tr("ci_storage_failed"))
         self._update_preflight_status(self.state())
         return self.widget
 
     def _update_preflight_status(self, state):
         if self.widget is None:
             return
+        from i18n import tr, trf
         if not self.enabled:
-            text = "练习模式不运行课前检查。"
+            text = tr("ci_preflight_practice")
         elif not self.config.preflight:
-            text = "课前检查已关闭。"
+            text = tr("ci_preflight_off")
         elif not self.storage_ok:
-            text = "课堂配置无法读取，请重新读取或导入档案。"
+            text = tr("ci_preflight_storage")
         elif self.scheduler.profile is None:
-            text = "尚未应用课表，请先读取当前 ClassIsland 档案或手动导入。仅打开开关还不能确定上课时间。"
+            text = tr("ci_preflight_no_profile")
         elif state.reason == "clock_changed_reimport_required":
-            text = "检测到系统时间变化，请重新读取或导入档案；确认前暂停课前检查和课间保护。"
+            text = tr("ci_preflight_clock")
         elif state.next_class_start is not None:
             reminder = state.next_class_start - timedelta(seconds=30)
-            text = f"下一节 {state.next_class_start:%H:%M:%S} 上课；{reminder:%H:%M:%S} 显示检查结果（每节一次）。"
+            text = trf("ci_preflight_next", start=state.next_class_start.strftime("%H:%M:%S"),
+                       reminder=reminder.strftime("%H:%M:%S"))
         elif state.reason == "plan_rule_unknown":
-            text = "尚不能确定当前课表，请确认下方本周轮周；不支持的课表规则需在 ClassIsland 中调整后重新读取。"
+            text = tr("ci_preflight_cycle")
         elif state.reason in ("outside_confirmed_break", "class"):
-            text = "今天已没有下一节有效课程，暂不弹出课前检查。"
+            text = tr("ci_preflight_no_next")
         else:
-            text = "当前档案无法确定今天的下一节课，请检查课表是否启用、课表组及轮周，再重新读取档案。"
+            text = tr("ci_preflight_unknown")
         self.widget.preflight_status.setText(text)
 
     def _check_health(self):
@@ -316,11 +320,12 @@ class ClassIslandIntegration(QObject):
                 writable = True
         except OSError:
             pass
-        return (("已导入的课表", self.scheduler.profile is not None and self.scheduler.profile.supported),
-                ("画布已就绪", getattr(self.panel, "canvas", None) is not None),
-                ("数据目录可写", writable),
-                ("最近保存状态", bool(self.panel.persistence_health.healthy)),
-                ("本地课堂配置", self.storage_ok))
+        from i18n import tr
+        return ((tr("ci_health_profile"), self.scheduler.profile is not None and self.scheduler.profile.supported),
+                (tr("ci_health_canvas"), getattr(self.panel, "canvas", None) is not None),
+                (tr("ci_health_writable"), writable),
+                (tr("ci_health_save"), bool(self.panel.persistence_health.healthy)),
+                (tr("ci_health_config"), self.storage_ok))
 
     def _close_preflight(self):
         dialog, self.dialog = self.dialog, None

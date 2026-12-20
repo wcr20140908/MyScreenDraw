@@ -66,7 +66,11 @@ def sample_step(host):
 
 def layout_scene(host, monkeypatch, area=None):
     area = QRect(0, 0, 1600, 1000) if area is None else area
+    import toolbar_windows
     panel = host.panel
+    # The heartbeat re-fits the split windows and page rail. All of them must
+    # use the same virtual display as the presenter, including negative origins.
+    monkeypatch.setattr(toolbar_windows, '_available_rect', lambda *args, **kwargs: QRect(area))
     monkeypatch.setattr(host.presenter, '_available_geometry', lambda target: QRect(area))
     panel.canvas.setWindowState(Qt.WindowState.WindowNoState)
     panel.canvas.setGeometry(area)

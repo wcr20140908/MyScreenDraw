@@ -6,8 +6,7 @@ import sys
 
 QT_TRANSLATION_DIRECTORY = 'pyqt6/qt6/translations/'
 SUPPORTED_QTBASE_TRANSLATIONS = frozenset({
-    'qtbase_zh_cn.qm', 'qtbase_en.qm', 'qtbase_fr.qm', 'qtbase_es.qm',
-    'qtbase_de.qm', 'qtbase_ru.qm', 'qtbase_ko.qm', 'qtbase_ja.qm',
+    'qtbase_zh_cn.qm', 'qtbase_zh_tw.qm', 'qtbase_en.qm',
 })
 EXCLUDED_BINARIES = frozenset({
     'libcrypto-3-x64.dll',
@@ -85,6 +84,20 @@ def audit_qt_sources(binaries, datas):
         source = Path(entry[1]).resolve()
         if source != expected.resolve() or not _inside(str(source), str(root)):
             raise ValueError(f"Unexpected Qt payload source for {entry[0]}")
+
+
+def collect_locale_datas():
+    """Collect the required converter dictionary and both upstream licenses."""
+    from importlib.metadata import distribution
+    package = distribution("zhconv")
+    if package.version != "1.4.3":
+        raise ValueError("Traditional Chinese conversion requires locked zhconv 1.4.3")
+    dictionary = package.locate_file("zhconv/zhcdict.json")
+    licenses = [package.locate_file(path) for path in package.files or ()
+                if str(path).endswith(("/licenses/LICENSE", "/licenses/LICENSE.data"))]
+    if not dictionary.is_file() or len(licenses) != 2 or not all(path.is_file() for path in licenses):
+        raise ValueError("Traditional Chinese dictionary or licenses are missing")
+    return [(str(dictionary), "zhconv")] + [(str(path), "locale-licenses/zhconv") for path in licenses]
 
 
 def finalize_analysis(analysis):

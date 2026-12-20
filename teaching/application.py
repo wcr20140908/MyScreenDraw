@@ -1160,7 +1160,7 @@ class ApplicationTeachingHost(QObject):
         if self._closed or not self.context.ui_active:
             raise RuntimeError('practice has not been activated')
         self.panel.canvas.show()
-        self.panel.show()
+        self.panel.hide()
         self.panel.set_ui_mode('icon', persist=False)
         self.panel.btn_teaching.setEnabled(True)
         self.presenter.start(self.request.course_id, self.request.chapter_id)

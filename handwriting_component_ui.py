@@ -7,6 +7,7 @@ import tempfile
 import threading
 import weakref
 
+from i18n import tr, trf
 from PyQt6 import sip
 from PyQt6.QtCore import QEvent, QObject, QThread, Qt, pyqtSignal
 from PyQt6.QtWidgets import QComboBox, QDoubleSpinBox, QFileDialog, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
@@ -16,14 +17,15 @@ from handwriting_component_ipc import recognize_with_component, self_test_compon
 
 _LIVE_INSTALLERS = set()
 _MESSAGES = {
-    "invalid_signature": "组件签名验证失败，请重新下载官方组件。",
-    "checksum_mismatch": "组件文件不完整或已损坏，请重新下载。",
-    "incompatible_component": "此组件与当前软件不兼容，请下载匹配的官方组件。",
-    "self_test_failed": "本地识别自检未通过，组件尚未安装完成。",
-    "not_published": "两条官方线路均尚未提供此版本的识别组件（404）。请导入官方离线组件包；反复切换线路无法解决资源未发布的问题。",
-    "download_failed": "已尝试两条官方线路，仍无法完成下载。请检查网络后重试，或导入官方离线组件包。",
-    "untrusted_download": "下载地址验证失败，未安装组件。",
-    "cancelled": "已取消安装，未启用手写识别。",
+    "invalid_signature": 'ocr_error_signature',
+    "checksum_mismatch": 'ocr_error_checksum',
+    "incompatible_component": 'ocr_error_incompatible',
+    "self_test_failed": 'ocr_error_selftest',
+    "not_published": 'ocr_error_unpublished',
+    "missing_descriptor": 'ocr_error_descriptor_missing',
+    "download_failed": 'ocr_error_download',
+    "untrusted_download": 'ocr_error_untrusted',
+    "cancelled": 'ocr_error_cancelled',
 }
 
 
@@ -45,9 +47,13 @@ class _InstallWorker(QThread):
                 else:
                     archive = _local(self.archive)
                     descriptor = _local(archive.with_suffix(".json"))
-                    if descriptor.stat().st_size > MAX_DESCRIPTOR:
-                        raise ComponentError("invalid_descriptor")
-                    raw = descriptor.read_bytes()
+                    try:
+                        if descriptor.stat().st_size > MAX_DESCRIPTOR:
+                            raise ComponentError("invalid_descriptor")
+                        raw = descriptor.read_bytes()
+                    except FileNotFoundError as error:
+                        # Packaging's .unsigned.json is not an installable descriptor.
+                        raise ComponentError("missing_descriptor") from error
                 self.store.install(archive, raw, self_test=self_test_component,
                     cancel_event=self.cancel_event, progress=self.phase_changed.emit)
             self.completed.emit("")
@@ -110,7 +116,7 @@ class HandwritingComponentManager(QObject):
         self.changed.emit()
 
     def _completed(self, error):
-        self.error = _MESSAGES.get(error, "组件安装失败，请重试或导入官方离线组件包。") if error else ""
+        self.error = tr(_MESSAGES.get(error, 'ocr_error_install')) if error else ""
         self.refresh()
 
     def _finished(self):
@@ -134,7 +140,7 @@ class HandwritingComponentManager(QObject):
             self.store.uninstall()
             self.error = ""
         except (OSError, ComponentError):
-            self.error = "无法移除组件，请关闭识别任务后重试。"
+            self.error = tr('ocr_error_uninstall')
         self.refresh()
         return not self.ready
 
@@ -172,7 +178,7 @@ class HandwritingComponentWidget(QWidget):
         self.setObjectName("HandwritingSettings")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        title = QLabel("手写识别", self)
+        title = QLabel(tr('ocr_title'), self)
         title.setObjectName("SettingsSection")
         layout.addWidget(title)
         self.status_label = QLabel(self)
@@ -180,30 +186,30 @@ class HandwritingComponentWidget(QWidget):
         self.status_label.setWordWrap(True)
         layout.addWidget(self.status_label)
         self.source_combo = QComboBox(self)
-        self.source_combo.setAccessibleName("识别组件下载线路")
-        self.source_combo.addItem("国内线路（GitCode）", "gitcode")
-        self.source_combo.addItem("备用线路（GitHub）", "github")
+        self.source_combo.setAccessibleName(tr('ocr_source'))
+        self.source_combo.addItem(tr('ocr_source_gitcode'), "gitcode")
+        self.source_combo.addItem(tr('ocr_source_github'), "github")
         self.source_combo.setCurrentIndex(self.source_combo.findData(panel.ocr_download_source))
         self.source_combo.currentIndexChanged.connect(lambda _: panel.set_handwriting_preferences(download_source=self.source_combo.currentData()))
         layout.addWidget(self.source_combo)
-        self.install_button = WrappingButton("下载并安装", self)
+        self.install_button = WrappingButton(tr('ocr_install'), self)
         self.install_button.clicked.connect(lambda: self.manager.install())
         layout.addWidget(self.install_button)
         self.progress_bar = QProgressBar(self)
         layout.addWidget(self.progress_bar)
-        self.cancel_button = WrappingButton("取消安装", self)
+        self.cancel_button = WrappingButton(tr('ocr_cancel_install'), self)
         self.cancel_button.clicked.connect(self.manager.cancel)
         layout.addWidget(self.cancel_button)
-        self.import_button = WrappingButton("导入离线组件包…", self)
+        self.import_button = WrappingButton(tr('ocr_import'), self)
         self.import_button.clicked.connect(self._import)
         layout.addWidget(self.import_button)
-        self.enable_checkbox = WrappingCheckBox("启用手写识别", self)
+        self.enable_checkbox = WrappingCheckBox(tr('ocr_enable'), self)
         self.enable_checkbox.toggled.connect(lambda checked: panel.set_handwriting_preferences(enabled=checked))
         layout.addWidget(self.enable_checkbox)
-        self.auto_checkbox = WrappingCheckBox("写完自动识别", self)
+        self.auto_checkbox = WrappingCheckBox(tr('ocr_auto'), self)
         self.auto_checkbox.toggled.connect(lambda checked: panel.set_handwriting_preferences(automatic=checked))
         layout.addWidget(self.auto_checkbox)
-        pause_label = QLabel("停笔后等待（秒）", self)
+        pause_label = QLabel(tr('ocr_delay'), self)
         layout.addWidget(pause_label)
         self.delay_spin = QDoubleSpinBox(self)
         self.delay_spin.setRange(.5, 5.0)
@@ -213,20 +219,20 @@ class HandwritingComponentWidget(QWidget):
         pause_label.setBuddy(self.delay_spin)
         self.delay_spin.valueChanged.connect(lambda seconds: panel.set_handwriting_preferences(delay_ms=round(seconds * 1000)))
         layout.addWidget(self.delay_spin)
-        result_label = QLabel("识别后的文字", self)
+        result_label = QLabel(tr('ocr_output'), self)
         layout.addWidget(result_label)
         self.output_combo = QComboBox(self)
-        self.output_combo.addItem("新增文本，保留原笔迹", "add")
-        self.output_combo.addItem("替换原笔迹为文本", "replace")
+        self.output_combo.addItem(tr('ocr_add'), "add")
+        self.output_combo.addItem(tr('ocr_replace'), "replace")
         self.output_combo.setAccessibleName(result_label.text())
         result_label.setBuddy(self.output_combo)
         self.output_combo.currentIndexChanged.connect(lambda _: panel.set_handwriting_preferences(output_mode=self.output_combo.currentData()))
         layout.addWidget(self.output_combo)
-        hint = QLabel("框选笔迹后点“识”可校对结果；自动识别只处理新写笔迹。低置信度或失败时保留笔迹，可框选后手动识别。安装完成后需主动启用，识别过程不联网。", self)
+        hint = QLabel(tr('ocr_hint'), self)
         hint.setObjectName("SettingsHint")
         hint.setWordWrap(True)
         layout.addWidget(hint)
-        self.uninstall_button = WrappingButton("卸载识别组件", self)
+        self.uninstall_button = WrappingButton(tr('ocr_uninstall'), self)
         self.uninstall_button.clicked.connect(self.manager.uninstall)
         layout.addWidget(self.uninstall_button)
         self.manager.changed.connect(self.refresh)
@@ -237,21 +243,21 @@ class HandwritingComponentWidget(QWidget):
         panel, manager = self.panel, self.manager
         enabled = bool(panel.ocr_enabled and manager.ready)
         if manager.busy:
-            messages = dict(downloading="正在下载识别组件…", verifying="正在校验组件文件…",
-                            switching_source_github="当前线路不可用，正在尝试 GitHub…",
-                            switching_source_gitcode="当前线路不可用，正在尝试 GitCode…",
-                            self_testing="正在本地自检…", cancelling="正在取消安装…", installed="自检通过，等待启用。")
-            message = messages.get(manager.phase, "正在准备识别组件…")
+            messages = dict(downloading=tr('ocr_downloading'), verifying=tr('ocr_verifying'),
+                            switching_source_github=trf('ocr_switch_source', source='GitHub'),
+                            switching_source_gitcode=trf('ocr_switch_source', source='GitCode'),
+                            self_testing=tr('ocr_self_testing'), cancelling=tr('ocr_cancelling'), installed=tr('ocr_installed'))
+            message = messages.get(manager.phase, tr('ocr_preparing'))
         elif manager.error:
             message = manager.error
         elif manager.ready:
-            message = "已启用，可离线识别。" if enabled else "已安装，本地自检通过；请点击启用。"
+            message = tr('ocr_ready') if enabled else tr('ocr_installed')
         else:
-            message = "组件未安装，点击“下载并安装”准备离线识别。" if manager.phase != "damaged" else "组件文件损坏，请重新安装。"
+            message = tr('ocr_not_installed') if manager.phase != "damaged" else tr('ocr_damaged')
         self.status_label.setText(message)
         practice = panel.runtime_context.paths.practice
         host_busy = panel.handwriting_ocr is not None and panel.handwriting_ocr.adapter.busy
-        self.install_button.setText("重新下载安装" if manager.ready or manager.phase == "damaged" else "下载并安装")
+        self.install_button.setText(tr('ocr_reinstall') if manager.ready or manager.phase == "damaged" else tr('ocr_install'))
         self.install_button.setEnabled(not manager.busy and not practice and not host_busy)
         self.import_button.setEnabled(not manager.busy and not practice and not host_busy)
         self.source_combo.setEnabled(not manager.busy)
@@ -283,10 +289,10 @@ class HandwritingComponentWidget(QWidget):
             return
         if not self.panel.classisland.authorize("settings"):
             return
-        picker = QFileDialog(self.panel, "选择官方离线识别组件包")
+        picker = QFileDialog(self.panel, tr('ocr_choose_package'))
         picker.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         picker.setFileMode(QFileDialog.FileMode.ExistingFile)
-        picker.setNameFilter("识别组件包（*.zip）")
+        picker.setNameFilter(tr('ocr_package_filter'))
         self._picker = picker
         self.panel.lifecycle.register_teaching_window(picker)
         picker.finished.connect(self._import_finished)

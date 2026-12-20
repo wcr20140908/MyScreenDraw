@@ -292,8 +292,9 @@ class NativeInput(NativeMouse):
             self._log('unicode_pair', unit=code)
             time.sleep(.008)
 
-    def wheel(self, widget, ticks):
-        point = widget.mapToGlobal(widget.rect().center())
+    def wheel(self, widget, ticks, *, point=None):
+        if point is None:
+            point = widget.mapToGlobal(widget.rect().center())
         self.hit(widget, point)
         self.move(point)
         if not self.owner(self.point_hwnd()):

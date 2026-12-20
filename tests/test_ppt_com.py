@@ -361,6 +361,25 @@ def test_close_and_reopen_of_same_com_identity_gets_a_new_open_token():
     assert first.instance_key != second.instance_key
 
 
+@pytest.mark.parametrize("operation", ["next", "previous"])
+def test_paused_inactive_show_resumes_before_one_navigation(operation):
+    com, document, _ = backend()
+    show = document.show
+    show.Active, show.View.State = 0, 2
+    show.Activate = lambda: document.calls.append("activate")
+    assert com.execute(command(com.poll()[0], operation)).status == "accepted"
+    assert document.calls == ["activate", operation]
+
+
+def test_activation_that_advances_slide_does_not_skip_another():
+    com, document, _ = backend()
+    show = document.show
+    show.Active, show.View.State = 0, 2
+    show.Activate = lambda: setattr(document, "current", 901)
+    assert com.execute(command(com.poll()[0])).status == "stale"
+    assert not document.calls
+
+
 def test_next_animation_does_not_invent_a_new_slide_id():
     com, document, apps = backend()
     document.animation_only = True

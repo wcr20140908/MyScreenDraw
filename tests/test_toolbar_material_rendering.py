@@ -15,6 +15,21 @@ def solid(size, color):
     return image
 
 
+def test_toolbar_and_logo_outlines_have_antialiased_corners(rig, app):
+    panel, _ = rig.fresh()
+    for window in (panel.toolbar_window, panel.logo_window):
+        window.show()
+        app.processEvents()
+        image = window.grab().toImage()
+        alpha_values = {
+            image.pixelColor(x, y).alpha()
+            for y in range(image.height())
+            for x in range(image.width())
+        }
+        assert any(0 < alpha < 255 for alpha in alpha_values)
+        window.hide()
+
+
 @pytest.mark.parametrize('kind', ['frost', 'mica', 'liquid'])
 @pytest.mark.parametrize('alpha', [0., .4])
 def test_material_tint_never_exposes_unprocessed_background(kind, alpha):

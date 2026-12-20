@@ -3,7 +3,7 @@ import unittest
 import sys
 from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QPixmap
-from ui_icons import make_ui_pixmap
+from ui_icons import _DRAWERS, make_ui_icon, make_ui_pixmap
 
 
 class IconGenerationTests(unittest.TestCase):
@@ -23,16 +23,26 @@ class IconGenerationTests(unittest.TestCase):
             "folder", "undo", "redo", "clear", "whiteboard", "settings", "close",
             "line", "rect", "ellipse", "arrow", "number",
             "ruler", "protractor", "calculator", "dice", "timer", "nametag",
-            "screenshot", "magnifier", "keyboard", "logo",
+            "screenshot", "magnifier", "keyboard", "logo", "dual",
         ]
 
         for name in icon_names:
             with self.subTest(icon=name):
+                self.assertIn(name, _DRAWERS)
                 pixmap = make_ui_pixmap(name, "#5b8def", 32)
                 self.assertIsInstance(pixmap, QPixmap)
                 self.assertFalse(pixmap.isNull())
                 self.assertEqual(pixmap.width(), 32)
                 self.assertEqual(pixmap.height(), 32)
+
+    def test_dual_icon_uses_antialiased_edge_pixels(self):
+        image = make_ui_pixmap("dual", "#000000", 32).toImage()
+        alpha_values = {
+            image.pixelColor(x, y).alpha()
+            for y in range(image.height())
+            for x in range(image.width())
+        }
+        self.assertTrue(any(0 < alpha < 255 for alpha in alpha_values))
 
     def test_icon_color_customization(self):
         """图标应该使用指定的颜色"""
@@ -43,6 +53,15 @@ class IconGenerationTests(unittest.TestCase):
                 pixmap = make_ui_pixmap("pen", color, 24)
                 self.assertIsInstance(pixmap, QPixmap)
                 self.assertFalse(pixmap.isNull())
+
+    def test_repeated_ui_icon_render_reuses_pixmap(self):
+        from ui_icons import _cached_ui_pixmap
+        _cached_ui_pixmap.cache_clear()
+        first = make_ui_icon("pen", "#123456", 24)
+        misses = _cached_ui_pixmap.cache_info().misses
+        second = make_ui_icon("pen", "#123456", 24)
+        self.assertEqual(first.pixmap(24, 24).cacheKey(), second.pixmap(24, 24).cacheKey())
+        self.assertEqual(misses, _cached_ui_pixmap.cache_info().misses)
 
     def test_icon_size_scaling(self):
         """图标应该支持不同的尺寸"""

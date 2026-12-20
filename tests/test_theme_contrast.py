@@ -1,13 +1,8 @@
-"""主题下的文字可读性。
+"""主题文字与控件状态的对比度回归。
 
-由来：5.4.x 里「粗细: 4」这一行标签的样式写死了 ``color: white``，而它所在的 ``.Sub``
-面板在亮色主题下背景是 ``#edf2f7``。白字白底，实测对比度 1.13 —— 那一行在亮色主题下
-等于消失了。代码审查看不出这种问题（两处都「看起来没错」），只有把颜色配对起来算才
-看得出，所以这里量的是**渲染出来的实际配色**，不是「代码里写了什么」。
-
-阈值取 WCAG AA 的 3.0（粗体/大字号档）。界面标签多是加粗小字，正文档 4.5 更严，
-但主题里有几个刻意的低对比提示色（次要说明文字），一律按 4.5 卡会逼着改设计；
-3.0 足以挡住「白字白底」这一类真正读不出来的情况。
+正常文字采用 4.5:1，禁用文字采用本项目的 3.0:1 可识别度目标。
+12/13px 的标签不会仅因为加粗而降低正常文字阈值。检查 Qt 的实际
+调色板、透明 placeholder 合成色和按下态绘制底色，覆盖亮暗四配色。
 """
 import os
 import re
@@ -21,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-MIN_RATIO = 3.0
+MIN_RATIO = 4.5
+MIN_DISABLED_RATIO = 3.0
 
 
 def _relative_luminance(rgb):
@@ -29,7 +25,7 @@ def _relative_luminance(rgb):
     channels = []
     for value in rgb:
         srgb = value / 255.0
-        channels.append(srgb / 12.92 if srgb <= 0.03928
+        channels.append(srgb / 12.92 if srgb <= 0.04045
                         else ((srgb + 0.055) / 1.055) ** 2.4)
     r, g, b = channels
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -155,13 +151,14 @@ class ThemeContrastTests(unittest.TestCase):
         """主题里成对使用的前景/背景 token 都要过阈值。
 
         这些配对来自 apply_theme() 里实际的用法：文字打在面板上、标签打在子面板上、
-        高亮文字打在强调色上。任何一对掉到 3.0 以下，界面上就会有一块读不出来。
+        高亮文字打在强调色上。正常文字必须达到 4.5，不能把小字号加粗当成大字。
         """
         from PyQt6.QtGui import QColor
 
         pairs = (
             ("text", "panel"), ("text", "frame"), ("label", "panel"),
             ("label", "frame"), ("text", "button"),
+            ("text", "button_hover"), ("hint", "panel"), ("hint", "frame"),
             # accent 作背景，上面压 active_text：ActiveTool / IconBtnActive /
             # QPushButton:pressed / :checked / QMenu::item:selected
             ("active_text", "accent"),
@@ -171,7 +168,10 @@ class ThemeContrastTests(unittest.TestCase):
             ("accent", "panel"), ("accent", "frame"),
         )
         failures = []
-        for name, theme in self.main.ControlPanel.THEMES.items():
+        for mode, scheme in ((mode, scheme) for mode in ("dark", "light")
+                             for scheme in self.main.ControlPanel.COLOR_SCHEMES):
+            name = f"{mode}/{scheme}"
+            theme = self.main.ControlPanel.theme_for(mode, scheme)
             for fg_key, bg_key in pairs:
                 if fg_key not in theme or bg_key not in theme:
                     continue
@@ -184,6 +184,196 @@ class ThemeContrastTests(unittest.TestCase):
                     failures.append(f"{name}: {fg_key}({fg.name()}) on "
                                     f"{bg_key}({bg.name()}) = {ratio:.2f}:1")
         self.assertEqual(failures, [], "以下配色读不出来:\n  " + "\n  ".join(failures))
+
+    def _use_scheme(self, mode, scheme):
+        self._use_theme(mode)
+        self.panel.set_color_scheme(scheme, persist=False)
+        self.panel.apply_theme()
+
+    def _scheme_host(self):
+        """使用生产生成的完整 QSS，在独立离屏宿主中测控件。"""
+        from PyQt6.QtWidgets import QFrame
+        from themed_controls import theme_palette
+
+        host = QFrame()
+        host.setObjectName("MainFrame")
+        host.resize(360, 260)
+        host.theme = self.panel.theme
+        host.color_scheme = self.panel.color_scheme
+        host.color_scheme_stylesheet = self.panel.color_scheme_stylesheet
+        host.setPalette(theme_palette(self.panel.theme))
+        host.setStyleSheet(self.panel.styleSheet())
+        return host
+
+    @staticmethod
+    def _color_rgb(color):
+        return (color.red(), color.green(), color.blue())
+
+    @staticmethod
+    def _composited_rgb(foreground, background):
+        """透明文字必须先合成到底色，不能丢掉 alpha。"""
+        alpha = foreground.alpha()
+        return tuple(round((front * alpha + back * (255 - alpha)) / 255)
+                     for front, back in zip(foreground.getRgb()[:3],
+                                            background.getRgb()[:3]))
+
+    def test_disabled_input_and_button_states_are_readable(self):
+        from PyQt6.QtGui import QPalette
+        from PyQt6.QtWidgets import (QPushButton, QLineEdit, QPlainTextEdit,
+                                     QDoubleSpinBox)
+
+        original = self.panel.theme_name, self.panel.color_scheme
+        failures = []
+        try:
+            for mode in ("light", "dark"):
+                for scheme in self.main.ControlPanel.COLOR_SCHEMES:
+                    self._use_scheme(mode, scheme)
+                    host = self._scheme_host()
+                    try:
+                        widgets = (QPushButton("", host), QLineEdit(host),
+                                   QPlainTextEdit(host), QDoubleSpinBox(host))
+                        for widget in widgets:
+                            widget.setEnabled(False)
+                            widget.ensurePolished()
+                            palette = widget.palette()
+                            group = QPalette.ColorGroup.Disabled
+                            is_button = isinstance(widget, QPushButton)
+                            foreground_role = (QPalette.ColorRole.ButtonText if is_button
+                                               else QPalette.ColorRole.Text)
+                            background_role = (QPalette.ColorRole.Button if is_button
+                                               else QPalette.ColorRole.Base)
+                            foreground = palette.color(group, foreground_role)
+                            background = palette.color(group, background_role)
+                            ratio = contrast_ratio(self._composited_rgb(foreground, background),
+                                                   self._color_rgb(background))
+                            if ratio < MIN_DISABLED_RATIO:
+                                failures.append(f"{mode}/{scheme} {type(widget).__name__}: "
+                                                f"{foreground.name()} on {background.name()} "
+                                                f"= {ratio:.3f}:1")
+                    finally:
+                        host.close()
+                        host.deleteLater()
+        finally:
+            self._use_scheme(*original)
+            self.app.processEvents()
+        self.assertEqual(failures, [], "禁用状态文字过淡:\n" + "\n".join(failures))
+
+    def test_small_label_and_editor_palettes_cover_all_schemes(self):
+        from PyQt6.QtGui import QColor, QPalette
+        from PyQt6.QtWidgets import (QWidget, QLabel, QLineEdit, QPlainTextEdit,
+                                     QDoubleSpinBox)
+
+        original = self.panel.theme_name, self.panel.color_scheme
+        failures = []
+        try:
+            for mode in ("light", "dark"):
+                for scheme in self.main.ControlPanel.COLOR_SCHEMES:
+                    self._use_scheme(mode, scheme)
+                    theme = self.panel.theme
+                    host = self._scheme_host()
+                    try:
+                        ordinary = QLabel("正文 中文 M", host)
+                        content = QWidget(host)
+                        content.setObjectName("SettingsContent")
+                        body = QLabel("设置正文", content)
+                        hint = QLabel("设置提示", content)
+                        hint.setObjectName("SettingsHint")
+                        line = QLineEdit(content)
+                        plain = QPlainTextEdit(content)
+                        spin = QDoubleSpinBox(content)
+                        inputs = (line, plain, spin.lineEdit())
+                        for widget in inputs:
+                            widget.setPlaceholderText("中文 placeholder")
+                        widgets = (ordinary, body, hint, line, plain, spin)
+                        self.main.ControlPanel._apply_color_scheme_controls(host)
+                        for widget in (host, content, *widgets, spin.lineEdit()):
+                            widget.ensurePolished()
+                        for phase in ("initial", "native-parent-palette-reset"):
+                            if phase != "initial":
+                                # Existing standalone editor regression exercises this reset.
+                                host.setPalette(QPalette())
+                                self.app.processEvents()
+                            for label in (ordinary, body, hint):
+                                palette = label.palette()
+                                foreground = palette.color(QPalette.ColorRole.WindowText)
+                                if foreground != QColor(theme["text"]):
+                                    failures.append(f"{mode}/{scheme} {phase} label "
+                                                    f"{label.objectName() or 'body'}: "
+                                                    f"foreground {foreground.name()}")
+                                if label.font().pixelSize() not in (12, 13):
+                                    failures.append(f"{mode}/{scheme} {phase} label: "
+                                                    f"font {label.font().pixelSize()}px")
+                            for widget in inputs:
+                                palette = widget.palette()
+                                foreground = palette.color(QPalette.ColorRole.Text)
+                                background = palette.color(QPalette.ColorRole.Base)
+                                placeholder = palette.color(QPalette.ColorRole.PlaceholderText)
+                                ratio = contrast_ratio(self._composited_rgb(placeholder, background),
+                                                       self._color_rgb(background))
+                                if (foreground != QColor(theme["text"])
+                                        or background != QColor(theme["panel"])
+                                        or widget.font().pixelSize() not in (12, 13)):
+                                    failures.append(f"{mode}/{scheme} {phase} "
+                                                    f"{type(widget).__name__}: "
+                                                    f"text/base/font {foreground.name()}/"
+                                                    f"{background.name()}/{widget.font().pixelSize()}px")
+                                if placeholder.alpha() != 255 or ratio < MIN_RATIO:
+                                    failures.append(f"{mode}/{scheme} {phase} "
+                                                    f"{type(widget).__name__} placeholder "
+                                                    f"{placeholder.name()} alpha={placeholder.alpha()} "
+                                                    f"on {background.name()} = {ratio:.3f}:1")
+                    finally:
+                        host.close()
+                        host.deleteLater()
+        finally:
+            self._use_scheme(*original)
+            self.app.processEvents()
+        self.assertEqual(failures, [], "小字号或编辑器调色板回归:\n" + "\n".join(failures))
+
+    def test_clear_button_pressed_text_is_readable(self):
+        from PyQt6.QtGui import QColor
+        from PyQt6.QtWidgets import QPushButton
+
+        original = self.panel.theme_name, self.panel.color_scheme
+        failures = []
+        try:
+            for mode in ("light", "dark"):
+                for scheme in self.main.ControlPanel.COLOR_SCHEMES:
+                    self._use_scheme(mode, scheme)
+                    host = self._scheme_host()
+                    try:
+                        button = QPushButton("", host)
+                        button.setObjectName(self.panel.btn_clear.objectName())
+                        button.setGeometry(12, 12, 128, 40)
+                        button.setStyleSheet(self.panel.btn_clear.styleSheet())
+                        button.setDown(True)
+                        button.ensurePolished()
+                        self.app.processEvents()
+                        # QSS changes the rendered pressed color without changing
+                        # QPalette.ButtonText; inspect the active selector itself.
+                        pressed = re.search(r"QPushButton:pressed\s*\{([^}]*)\}",
+                                            button.styleSheet(), re.DOTALL)
+                        color = (re.search(r"\bcolor\s*:\s*([^;]+)", pressed.group(1))
+                                 if pressed else None)
+                        image = button.grab().toImage()
+                        self.assertFalse(image.isNull())
+                        background = image.pixelColor(image.width() // 2, image.height() // 2)
+                        if color is None:
+                            failures.append(f"{mode}/{scheme}: pressed text color is not specified")
+                            continue
+                        foreground = QColor(color.group(1).strip())
+                        ratio = contrast_ratio(self._composited_rgb(foreground, background),
+                                               self._color_rgb(background))
+                        if ratio < MIN_RATIO:
+                            failures.append(f"{mode}/{scheme}: {foreground.name()} "
+                                            f"on {background.name()} = {ratio:.3f}:1")
+                    finally:
+                        host.close()
+                        host.deleteLater()
+        finally:
+            self._use_scheme(*original)
+            self.app.processEvents()
+        self.assertEqual(failures, [], "????????????:\n" + "\n".join(failures))
 
     def test_no_hardcoded_white_text_on_theme_surfaces(self):
         """扫一遍源码：不允许再出现写死的白色文字样式。

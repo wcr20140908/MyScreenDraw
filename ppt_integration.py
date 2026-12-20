@@ -204,6 +204,15 @@ class PptIntegration(QObject):
         if info is None or info.show_hwnd is None:
             return False
         if self._normal is None:
+            # Restore the document before capturing the page PPT will borrow.
+            # A live camera frame is transient and must not become _normal.
+            media = getattr(self.panel, "image_annotation", None)
+            if media is not None and media.live:
+                controls = getattr(self.panel, "media_window", None)
+                if controls is not None:
+                    controls.stop_live()
+                else:
+                    media.stop_live()
             self._settle()
             self.canvas.save_current_page()
             self._normal = dict(page=self.canvas.capture_page(), tool=self.canvas.draw_state, drawing=self.canvas.is_drawing_mode,
@@ -280,6 +289,7 @@ class PptIntegration(QObject):
                     for window in normal["visible"]:
                         window.show()
                     self.panel.update_whiteboard_ui()
+                    self.panel._dock_main_controls()
                 self.panel.update_history_ui(); self.panel.refresh_ui()
             self._anchor = None
             self.panel.apply_window_opacity()

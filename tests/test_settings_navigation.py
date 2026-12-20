@@ -146,19 +146,20 @@ def test_scroll_position_and_selected_page_survive_navigation_and_reopen(rig, ap
     navigation.select_page("document")
     settle(app)
     bar = panel.settings_scroll.verticalScrollBar()
-    assert bar.maximum() > 100
-    bar.setValue(100)
+    position = bar.maximum() // 2
+    assert 0 < position < bar.maximum()
+    bar.setValue(position)
     navigation.select_page("general")
     settle(app)
     assert bar.value() == 0
     navigation.select_page("document")
     settle(app)
-    assert bar.value() == 100
+    assert bar.value() == position
     panel.settings_panel.hide()
     panel.open_settings_panel()
     settle(app)
     assert navigation.current_page == "document"
-    assert bar.value() == 100
+    assert bar.value() == position
 
 
 def test_editing_one_page_preserves_other_pages_and_persistence(rig, app):
@@ -552,7 +553,7 @@ def test_teaching_reveals_smart_shapes_and_document_pages(rig, app):
     assert panel.document_preferences.volume_slider.isVisible()
 
 
-@pytest.mark.parametrize("language", ["zh", "en", "fr", "es", "de", "ru", "ko", "ja"])
+@pytest.mark.parametrize("language", ("zh", "zh_TW", "en"))
 @pytest.mark.parametrize("screen_width", [800, 1920])
 def test_translated_categories_and_all_pages_fit_with_rail_or_minimal_navigation(rig, app, monkeypatch, language, screen_width):
     import i18n

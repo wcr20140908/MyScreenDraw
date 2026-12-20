@@ -1,11 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Settings use a single readable text style across embedded preference panels."""
+import re
+
 import pytest
 from PyQt6.QtGui import QColor, QPalette
 from PyQt6.QtWidgets import QLabel, QCheckBox
 from PyQt6.QtTest import QTest
 
 from test_upgrade_settings import app, rig
+
+
+def settings_text_pixels(panel):
+    # The production stylesheet is the single settings text standard. Keep
+    # strict control-to-standard assertions without a stale duplicate size.
+    rule = re.search(r'QWidget#SettingsWindow QLabel\s*\{[^}]*font-size:\s*(\d+)px', panel.styleSheet())
+    assert rule is not None, 'Shared settings label font rule is required'
+    return int(rule.group(1))
 
 
 @pytest.mark.parametrize('theme_name', ['dark', 'light'])
@@ -20,7 +30,7 @@ def test_settings_labels_hints_and_fields_share_font_and_text_color(rig, theme_n
     QTest.qWait(5)
     content = panel.settings_scroll.widget()
     combo = panel.document_preferences.interval_combo
-    assert combo.font().pixelSize() == 12
+    assert combo.font().pixelSize() == settings_text_pixels(panel)
     for label in panel.settings_panel.findChildren(QLabel):
         if label.objectName().startswith('releaseNotice'):
             continue
@@ -62,6 +72,6 @@ def test_software_cards_follow_theme_changes_without_editing_switches(rig):
         QTest.qWait(5)
         for label in widget.findChildren(QLabel):
             assert label.palette().color(QPalette.ColorRole.WindowText) == QColor(panel.theme["text"])
-            assert label.font().pixelSize() == 12
+            assert label.font().pixelSize() == settings_text_pixels(panel)
         assert widget.value() == expected
         assert edits == []

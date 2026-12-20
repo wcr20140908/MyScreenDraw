@@ -115,9 +115,10 @@ BRIDGE=BRIDGE.replace("        elif chapter.startswith('c04.'):", """        eli
                 self.module.QInputDialog.getText=lambda *args,**kwargs:('Practice',True)
                 panel.btn_rename_page.click()
             elif name in ('cancel_delete','delete'):
-                QMessageBox.exec=lambda box: (QMessageBox.StandardButton.Cancel if name=='cancel_delete' else QMessageBox.StandardButton.Yes)
-                panel.btn_delete_page.click()
-                QMessageBox.exec=lambda box:QMessageBox.StandardButton.Yes
+                from unittest.mock import patch
+                choice = QMessageBox.StandardButton.Cancel if name=='cancel_delete' else QMessageBox.StandardButton.Yes
+                with patch.object(QMessageBox, 'exec', return_value=choice):
+                    panel.btn_delete_page.click()
             elif name in ('before','after','first','last'):
                 combo=panel.document_preferences.copy_combo
                 combo.setCurrentIndex(combo.findData(name))

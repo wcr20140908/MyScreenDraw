@@ -36,6 +36,7 @@ def _qt_handler(mode, ctx, msg):
 
 qInstallMessageHandler(_qt_handler)
 import main
+from system_input import SystemInputApplication
 
 main.ensure_directories()
 _tmp = tempfile.mkdtemp(prefix="msd_beta7_cfg_")
@@ -220,10 +221,17 @@ def run(app, panel, canvas):
     rail = panel.page_rail
     check("page rail is visible at the bottom right", rail.isVisible())
     check("page rail shows the page count", panel.rail_count.text() == "1/1", panel.rail_count.text())
-    check("page rail sits in the bottom right",
-          rail.frameGeometry().right() > QApplication.primaryScreen().availableGeometry().center().x()
-          and rail.frameGeometry().bottom() > QApplication.primaryScreen().availableGeometry().center().y()
-          and QApplication.primaryScreen().availableGeometry().contains(rail.frameGeometry()))
+    # Full-screen boards cover the taskbar. Check the actual canvas monitor
+    # independently of the toolbar placement helper, including the 16px inset.
+    page_area = canvas.screen().geometry()
+    page_rail_rect = rail.frameGeometry()
+    rail_ok = (page_rail_rect.right() > page_area.center().x()
+               and page_rail_rect.bottom() > page_area.center().y()
+               and page_area.contains(page_rail_rect)
+               and abs(page_area.bottom() - page_rail_rect.bottom() - 16) <= 1
+               and abs(page_area.right() - page_rail_rect.right() - 16) <= 1)
+    check("page rail sits in the bottom right", rail_ok,
+          f"area={page_area} rail={page_rail_rect} screen_dpr={QApplication.primaryScreen().devicePixelRatio()}")
     check("whiteboard entry does not rebuild canvas", hwnd(canvas) == canvas_hwnd_before,
           f"before={canvas_hwnd_before} after={hwnd(canvas)}")
     check("whiteboard logo and toolbar do not overlap",
@@ -247,7 +255,8 @@ def run(app, panel, canvas):
     canvas.paintEvent = original
     check("mode toggles do not repaint the canvas repeatedly",
           mouse_updates <= 3 and annotation_updates <= 3,
-          f"mouse={mouse_updates} annotation={annotation_updates}")
+          f"mouse={mouse_updates} annotation={annotation_updates} interval_ms=700 "
+          f"screen_dpr={QApplication.primaryScreen().devicePixelRatio()}")
 
     # Isolate sampling density from prior user preferences / preset exercises.
     panel.choose_pen_style("pen")
@@ -278,16 +287,17 @@ def run(app, panel, canvas):
 
 
 def main_():
-    app = QApplication(sys.argv)
+    app = SystemInputApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     panel = main.ControlPanel()
+    panel.begin_startup_ui()
     canvas = main.DrawingCanvas(panel)
     panel.canvas = canvas
     panel.apply_theme()
     panel.load_settings()
     panel.update_whiteboard_ui()
     panel.update_history_ui()
-    panel.show()
+    panel.complete_startup_ui()
     canvas.show()
     panel.bind_topmost_stack()
     rc = [0]

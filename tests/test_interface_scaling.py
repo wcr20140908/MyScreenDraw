@@ -209,7 +209,7 @@ print(json.dumps(result, ensure_ascii=False), flush=True)
 def _run_probe(folder, percentage):
     folder.mkdir(parents=True)
     (folder / "config.json").write_text(
-        json.dumps({"language": "de", "ui_scale_percent": percentage}), encoding="utf-8")
+        json.dumps({"language": "en", "ui_scale_percent": percentage}), encoding="utf-8")
     env = dict(os.environ)
     env.update({
         "QT_QPA_PLATFORM": "offscreen",
@@ -251,7 +251,7 @@ def test_saved_scale_and_language_apply_at_restart_without_compounding(scale_pro
         assert float(data["first_factor"]) == pytest.approx(factor)
         assert float(data["second_factor"]) == pytest.approx(factor)
         assert data["dpr"] == pytest.approx(factor)
-        assert data["language"] == data["module_language"] == "de"
+        assert data["language"] == data["module_language"] == "en"
         assert data["virtual_physical_screen"] == list(PHYSICAL_SCREEN)
         assert data["virtual_logical_screen"] == [round(1920 / factor), round(1080 / factor)]
 

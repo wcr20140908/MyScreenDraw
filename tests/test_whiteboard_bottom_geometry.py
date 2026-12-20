@@ -108,7 +108,8 @@ def test_attached_group_can_touch_whiteboard_bottom_without_overlap(panel, displ
 
 
 @pytest.mark.parametrize("orientation", ["landscape", "portrait"])
-def test_collapsed_logo_reaches_bottom_and_expansion_fits_whole_group(panel, display, orientation):
+def test_collapsed_logo_reaches_bottom_and_expansion_fits_whole_group(panel, display, orientation, monkeypatch):
+    monkeypatch.setattr(panel, "auto_dock_controls", False)
     panel.orientation = orientation
     panel.toolbar_window.set_orientation(orientation)
     panel.toggle_toolbar_collapsed()

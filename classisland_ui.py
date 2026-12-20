@@ -24,9 +24,11 @@ import time
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel,
-    QLineEdit, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QLabel,
+    QLineEdit, QMessageBox, QVBoxLayout, QWidget,
 )
+from i18n import tr, trf
+from wrapping_controls import WrappingCheckBox, WrappingButton
 
 from classisland_schedule import (
     GuardConfig, Phase, ProfileValidationError, ScheduleProfile, ScheduleState,
@@ -128,7 +130,7 @@ class PreflightResultDialog(QDialog):
             self._started = self.monotonic_clock()
         except Exception:
             self._started = None
-        self.setWindowTitle("课前自检")
+        self.setWindowTitle(tr("ci_preflight_title"))
         self.setWindowModality(Qt.WindowModality.NonModal)
         self.setModal(False)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
@@ -143,11 +145,11 @@ class PreflightResultDialog(QDialog):
             if index >= 32:
                 break
             label, passed = result
-            status = "通过" if passed is True else "需检查" if passed is False else "未完成"
-            row = _plain_label(f"{status}：{str(label)[:512]}")
+            status = tr("ci_check_passed" if passed is True else "ci_check_failed" if passed is False else "ci_check_pending")
+            row = _plain_label(trf("ci_check_result", status=status, label=str(label)[:512]))
             self.result_labels.append(row)
             layout.addWidget(row)
-        self.close_button = QPushButton("关闭")
+        self.close_button = WrappingButton(tr("close"))
         self.close_button.clicked.connect(self.reject)
         layout.addWidget(self.close_button)
         self.timer = QTimer(self)
@@ -168,7 +170,7 @@ class PreflightResultDialog(QDialog):
         if remaining <= 0:
             self.reject()
         else:
-            self.countdown_label.setText(f"{math.ceil(remaining)} 秒后上课")
+            self.countdown_label.setText(trf("ci_countdown", seconds=math.ceil(remaining)))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -210,12 +212,12 @@ class PasswordDialog(QDialog):
         self.verified = False
         self.result_hash = None
         self._terminal = False
-        self.setWindowTitle("设置课间保护密码" if mode == "set" else "课间保护验证")
+        self.setWindowTitle(tr("ci_password_title" if mode == "set" else "ci_password_verify"))
         layout = QVBoxLayout(self)
-        layout.addWidget(_plain_label("仅限制本程序课间批注或设置；课前30秒与上课期间不需要密码。"))
-        self.password_edit = self._password_box("密码")
+        layout.addWidget(_plain_label(tr("ci_password_hint")))
+        self.password_edit = self._password_box(tr("ci_password"))
         layout.addWidget(self.password_edit)
-        self.confirm_edit = self._password_box("确认密码") if mode == "set" else None
+        self.confirm_edit = self._password_box(tr("ci_password_confirm")) if mode == "set" else None
         if self.confirm_edit is not None:
             layout.addWidget(self.confirm_edit)
         self.error_label = _plain_label()
@@ -281,12 +283,12 @@ class PasswordDialog(QDialog):
         self._clear_input()
         if self.mode == "set":
             if not password or password != confirmation:
-                self._failed("密码为空或两次输入不一致。")
+                self._failed(tr("ci_password_mismatch"))
                 return
             try:
                 encoded = hash_password(password)
             except (ValueError, MemoryError):
-                self._failed("无法设置密码，请重试。")
+                self._failed(tr("ci_password_failed"))
                 return
             if not self._boundary_valid():
                 self.reject()
@@ -298,7 +300,7 @@ class PasswordDialog(QDialog):
                 self.reject()
                 return
             if not matched:
-                self._failed("密码错误。")
+                self._failed(tr("ci_password_wrong"))
                 return
             self.verified = True
         self.accept()
@@ -346,17 +348,16 @@ class ClassIslandSettingsWidget(QWidget):
         self._config = normalize_guard_config(value)
         self.profile = profile if isinstance(profile, ScheduleProfile) else None
         layout = QVBoxLayout(self)
-        layout.addWidget(_plain_label("ClassIsland 档案 / 课间保护"))
-        layout.addWidget(_plain_label("可手动导入或读取当前已保存档案；不实时同步，不执行动作或脚本。不确定课表时不保护。"))
-        self.import_button = QPushButton("手动导入 ClassIsland 档案")
+        layout.addWidget(_plain_label(tr("ci_title")))
+        self.setToolTip(tr("ci_short_hint"))
+        self.import_button = WrappingButton(tr("ci_import_profile"))
         self.import_button.clicked.connect(self.choose_import)
         layout.addWidget(self.import_button)
-        from i18n import tr
-        self.capture_button = QPushButton(tr("ci_capture_current"))
+        self._localized_labels = []
+        self.capture_button = WrappingButton(tr("ci_capture_current"))
         self.capture_button.clicked.connect(self.capture_current)
         layout.addWidget(self.capture_button)
-        self.capture_hint = _plain_label(tr("ci_capture_hint"))
-        layout.addWidget(self.capture_hint)
+        self.capture_button.setToolTip(tr("ci_capture_hint"))
         self.summary_label = _plain_label()
         self.error_label = _plain_label()
         layout.addWidget(self.summary_label)
@@ -366,18 +367,18 @@ class ClassIslandSettingsWidget(QWidget):
         self.rotation_layout = QVBoxLayout(self.rotation_widget)
         self.rotation_layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.rotation_widget)
-        self.preflight_checkbox = QCheckBox("课前自检（课前35秒准备，30秒显示）")
+        self.preflight_checkbox = WrappingCheckBox(tr("ci_preflight"))
         self.preflight_status = _plain_label()
         self.preflight_status.setObjectName('PreflightStatus')
         layout.addWidget(self.preflight_status)
-        self.annotation_checkbox = QCheckBox("课间不输入密码不得批注")
-        self.settings_checkbox = QCheckBox("课间不输入密码不得打开设置")
+        self.annotation_checkbox = WrappingCheckBox(tr("ci_require_annotation"))
+        self.settings_checkbox = WrappingCheckBox(tr("ci_require_settings"))
         for box in (self.preflight_checkbox, self.annotation_checkbox, self.settings_checkbox):
             layout.addWidget(box)
             box.toggled.connect(self._options_changed)
         password_row = QHBoxLayout()
-        self.set_password_button = QPushButton("设置 / 更改密码")
-        self.clear_password_button = QPushButton("清除密码")
+        self.set_password_button = WrappingButton(tr("ci_set_password"))
+        self.clear_password_button = WrappingButton(tr("ci_clear_password"))
         self.set_password_button.clicked.connect(self.set_password)
         self.clear_password_button.clicked.connect(self.clear_password)
         password_row.addWidget(self.set_password_button)
@@ -385,7 +386,8 @@ class ClassIslandSettingsWidget(QWidget):
         layout.addLayout(password_row)
         self.password_status_label = _plain_label()
         layout.addWidget(self.password_status_label)
-        layout.addWidget(_plain_label("保护选项默认关闭；未设置有效密码时不启用保护。仅确定的两节有效课之间课间生效，上课绝不锁。"))
+        self.annotation_checkbox.setToolTip(tr("ci_protection_hint"))
+        self.settings_checkbox.setToolTip(tr("ci_protection_hint"))
         self.set_value(self._config)
         self.set_profile(self.profile)
 
@@ -403,11 +405,11 @@ class ClassIslandSettingsWidget(QWidget):
             box.blockSignals(blocked)
         has_password = is_password_hash(self._config.password_hash)
         self.clear_password_button.setEnabled(has_password)
-        self.password_status_label.setText("已设置密码（仅保存慢哈希）" if has_password else "未设置密码；保护不会生效")
+        self.password_status_label.setText(tr("ci_password_set") if has_password else tr("ci_password_unset"))
 
     def set_profile(self, profile):
         self.profile = profile if isinstance(profile, ScheduleProfile) else None
-        self.summary_label.setText(profile_summary(self.profile) if self.profile else "尚未手动导入档案")
+        self.summary_label.setText(profile_summary(self.profile) if self.profile else tr("ci_profile_none"))
         while self.rotation_layout.count():
             item = self.rotation_layout.takeAt(0)
             if item.widget():
@@ -416,13 +418,13 @@ class ClassIslandSettingsWidget(QWidget):
         totals = sorted({p.cycle_total for p in self.profile.plans if p.cycle_week and p.enabled}) if self.profile else []
         self.rotation_widget.setVisible(bool(totals))
         if totals:
-            self.rotation_layout.addWidget(_plain_label("当前轮周需手动确认；仅本周有效，下一周重新确认，不按 ISO 周推测。"))
+            self.rotation_layout.addWidget(_plain_label(tr("ci_rotation_hint")))
         for total in totals:
             control = QComboBox(self.rotation_widget)
-            control.setAccessibleName(f"{total} 周循环当前轮周")
-            control.addItem(f"{total} 周循环：未确认（不确定时不保护）", 0)
+            control.setAccessibleName(trf("ci_cycle_label", total=total))
+            control.addItem(trf("ci_cycle_unknown", total=total), 0)
             for position in range(1, total + 1):
-                control.addItem(f"{total} 周循环：当前第 {position} 周", position)
+                control.addItem(trf("ci_cycle_week", total=total, position=position), position)
             control.currentIndexChanged.connect(lambda _: self.rotation_changed.emit(self.cycle_positions()))
             self.cycle_controls[total] = control
             self.rotation_layout.addWidget(control)
@@ -459,11 +461,11 @@ class ClassIslandSettingsWidget(QWidget):
             dialog.deleteLater()
 
     def choose_import(self):
-        dialog = QFileDialog(self, "手动导入 ClassIsland 档案")
+        dialog = QFileDialog(self, tr("ci_import_profile"))
         dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         dialog.setFileMode(QFileDialog.FileMode.ExistingFile)
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptOpen)
-        dialog.setNameFilter("JSON 档案 (*.json)")
+        dialog.setNameFilter(tr("ci_profile_filter"))
         with self._managed_dialog(dialog):
             if dialog.exec() == QDialog.DialogCode.Accepted:
                 paths = dialog.selectedFiles()
@@ -475,7 +477,7 @@ class ClassIslandSettingsWidget(QWidget):
         try:
             profile = load_profile(path)
         except ProfileValidationError:
-            self.error_label.setText("档案导入失败：文件不可读、过大或格式无效。原档案未改动。")
+            self.error_label.setText(tr("ci_import_failed"))
             return False
         return self.apply_imported_profile(profile)
 
@@ -492,7 +494,6 @@ class ClassIslandSettingsWidget(QWidget):
         if self._capture_future is not None:
             return
         from classisland_capture import capture_current_profiles
-        from i18n import tr
         self.capture_started.emit()
         self.error_label.clear()
         self.capture_button.setEnabled(False)
@@ -507,7 +508,6 @@ class ClassIslandSettingsWidget(QWidget):
         future, self._capture_future = self._capture_future, None
         if future is not None:
             future.cancel()
-        from i18n import tr
         self.capture_button.setEnabled(True)
         self.capture_button.setText(tr("ci_capture_current"))
 
@@ -516,7 +516,6 @@ class ClassIslandSettingsWidget(QWidget):
         if future is None or not future.done():
             return
         from classisland_capture import CaptureError
-        from i18n import tr
         self._capture_timer.stop()
         self._capture_future = None
         self.capture_button.setEnabled(True)
@@ -545,7 +544,6 @@ class ClassIslandSettingsWidget(QWidget):
 
     def choose_capture_directory(self):
         from classisland_capture import capture_installation, CaptureError, user_management_settings
-        from i18n import tr
         dialog = QFileDialog(self, tr("ci_capture_directory"))
         dialog.setOption(QFileDialog.Option.DontUseNativeDialog, True)
         dialog.setFileMode(QFileDialog.FileMode.Directory)
@@ -561,7 +559,6 @@ class ClassIslandSettingsWidget(QWidget):
 
     def review_capture(self, captures):
         from classisland_capture import revalidate_capture, CaptureError
-        from i18n import tr
         dialog = QDialog(self)
         dialog.setWindowTitle(tr("ci_capture_current"))
         dialog.resize(480, 280)
@@ -595,7 +592,7 @@ class ClassIslandSettingsWidget(QWidget):
             self.error_label.setText(tr("ci_capture_changed"))
             return False
         if self.apply_imported_profile(profile):
-            self.capture_hint.setText(tr("ci_capture_applied"))
+            self.error_label.setText(tr("ci_capture_applied"))
             return True
         return False
 
@@ -609,8 +606,8 @@ class ClassIslandSettingsWidget(QWidget):
     def clear_password(self):
         if not is_password_hash(self._config.password_hash):
             return
-        dialog = QMessageBox(QMessageBox.Icon.Question, "清除课间保护密码",
-            "清除密码也会关闭两个课间保护选项。是否继续？",
+        dialog = QMessageBox(QMessageBox.Icon.Question, tr("ci_clear_password_title"),
+            tr("ci_clear_password_prompt"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, self)
         dialog.setTextFormat(Qt.TextFormat.PlainText)
         dialog.setDefaultButton(QMessageBox.StandardButton.No)

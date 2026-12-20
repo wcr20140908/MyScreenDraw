@@ -86,9 +86,9 @@ def test_c07_catalog_and_copy_are_complete():
     course = catalog.course_by_id('c07')
     assert [chapter.id for chapter in course.chapters] == ['c07.edit', 'c07.format', 'c07.formula']
     assert [len(chapter.steps) for chapter in course.chapters] == [12, 12, 40]
-    assert len(TEXT_COPY) == 132 and sum(len(values) for values in TEXT_COPY.values()) == 1056
+    assert len(TEXT_COPY) == 132 and sum(len(values) for values in TEXT_COPY.values()) == 264
     for key, values in TEXT_COPY.items():
-        assert len(values) == 8
+        assert len(values) == 2
         for language, value in zip(i18n._LANGS, values):
             assert i18n.TEXT[language][key] == value and value.strip()
             assert not any(field is not None for _, field, _, _ in Formatter().parse(value))

@@ -142,7 +142,17 @@ class _BackgroundWindowGuard(QObject):
                     and not manager._allowed_in_background(watched))):
                 watched.hide()
             elif watched.isVisible():
+                if ((isinstance(watched, QDialog) or watched.windowType() == Qt.WindowType.Popup)
+                        and callable(getattr(manager.panel, 'floating_stack', None))):
+                    # Automatic registration grants layering, not a suspension exemption.
+                    if watched not in manager.teaching_windows():
+                        manager._automatic_dialogs.add(watched)
+                    manager.register_teaching_window(watched)
+                    manager._raise_teaching_window(watched)
                 manager._queue_teaching_raise(watched)
+        elif (event.type() in (QEvent.Type.Hide, QEvent.Type.Close)
+              and watched in manager._automatic_dialogs):
+            manager.unregister_tool_window(watched)
         elif manager.state == LifecycleState.HIDDEN and not suspended:
             if (event.type() == QEvent.Type.Close or (
                     event.type() == QEvent.Type.Hide
@@ -179,6 +189,8 @@ class AppLifecycleManager:
         # 从panel获取app和翻译函数
         from PyQt6.QtWidgets import QApplication
         self.app = QApplication.instance()
+        # Native file pickers have no QWidget for our full-screen layer to order.
+        self.app.setAttribute(Qt.ApplicationAttribute.AA_DontUseNativeDialogs, True)
 
         self._restore_windows = []
         self._background_allowed_windows = weakref.WeakSet()
@@ -190,6 +202,9 @@ class AppLifecycleManager:
         self._teaching_recovery_windows = weakref.WeakSet()
         self._practice_teaching_windows = weakref.WeakSet()
         self._teaching_windows = []
+        # Qt's static helpers otherwise release their temporary Python wrapper
+        # after Show, leaving only a dead weak reference while exec still blocks.
+        self._automatic_dialogs = set()
         self._teaching_raise_pending = weakref.WeakSet()
         self._teaching_timer_phases = []
         self._window_guard = _BackgroundWindowGuard(self)
@@ -555,6 +570,9 @@ class AppLifecycleManager:
             return
         if getattr(self, "_quit_done", False):
             return
+        media = getattr(self.panel, 'media_window', None)
+        if isinstance(media, QWidget) and not sip.isdeleted(media):
+            media.close()
         drain = getattr(self.panel, "prepare_optional_workers_shutdown", None)
         if drain is not None and not drain():
             # Native inference is cooperatively cancelled; keep its QThread alive.
@@ -691,7 +709,10 @@ class AppLifecycleManager:
         if not callable(raise_window):
             return False
         try:
-            raise_window(window)
+            if window.windowType() == Qt.WindowType.Popup or getattr(window, '_keep_qt_owner', False):
+                raise_window(window, bind_owner=False)
+            else:
+                raise_window(window)
         except Exception:
             return False
         return True
@@ -699,6 +720,7 @@ class AppLifecycleManager:
     def unregister_tool_window(self, window):
         """Release explicit ownership/allowance, without touching other windows."""
         self._tool_windows.discard(window)
+        self._automatic_dialogs.discard(window)
         self.dialog_presentation.forget(window)
         self._background_allowed_windows.discard(window)
         self._background_notifications.discard(window)
@@ -1021,10 +1043,14 @@ class AppLifecycleManager:
             if sip.isdeleted(window):
                 raise RuntimeError("A private chapter window was destroyed")
             if window is not canvas and snapshot.state == Qt.WindowState.WindowNoState:
-                geometry = QRect(snapshot.geometry.topLeft(), window.size())
+                # Hidden Qt windows can still report their old geometry after a
+                # chapter has changed fixed layout constraints. show() applies
+                # those constraints, so capture that exact intended size now.
+                size = window.size().expandedTo(window.minimumSize()).boundedTo(window.maximumSize())
+                geometry = QRect(snapshot.geometry.topLeft(), size)
                 normal = QRect(snapshot.normal_geometry)
                 if normal.isValid():
-                    normal.setSize(window.size())
+                    normal.setSize(size)
                 snapshot = replace(snapshot, geometry=geometry, normal_geometry=normal)
             snapshots.append(snapshot)
         token.windows = tuple(snapshots)
@@ -1191,19 +1217,21 @@ class AppLifecycleManager:
         if hasattr(self.panel, 'canvas') and self.panel.canvas:
             self.panel.canvas.show()
         self.panel.show()
-        # 恢复 LOGO；只有进入后台前是完整显示时才恢复工具栏。
-        if hasattr(self.panel, 'logo_window') and self.panel.logo_window:
-            self.panel.logo_window.show()
-        if hasattr(self.panel, 'toolbar_window') and self.panel.toolbar_window:
+        # Position both windows before their first visible frame.
+        toolbar = getattr(self.panel, 'toolbar_window', None)
+        if toolbar is not None:
+            self.panel._toolbar_collapsed = was_collapsed
             if was_collapsed:
-                self.panel._toolbar_collapsed = True
-                self.panel.toolbar_window.hide()
+                toolbar.hide()
             else:
-                self.panel._toolbar_collapsed = False
                 self.panel.sync_icon_buttons()
-                self.panel.toolbar_window.show()
-        if hasattr(self.panel, '_sync_split_geometry'):
+        dock = getattr(self.panel, '_dock_main_controls', None)
+        if not (dock and dock()) and hasattr(self.panel, '_sync_split_geometry'):
             self.panel._sync_split_geometry()
+        if getattr(self.panel, 'logo_window', None) is not None:
+            self.panel.logo_window.show()
+        if toolbar is not None and not was_collapsed:
+            toolbar.show()
         if getattr(self.panel, "page_rail", None) is not None:
             if self.panel.canvas and self.panel.canvas.whiteboard_mode:
                 self.panel.page_rail.show()

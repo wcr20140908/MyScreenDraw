@@ -191,7 +191,7 @@ def test_switching_preserves_user_content_preferences_and_button_geometry(rig, m
 
 
 @pytest.mark.parametrize("lang", i18n._LANGS)
-def test_color_choice_strings_use_all_eight_languages(rig, monkeypatch, lang):
+def test_color_choice_strings_use_all_base_languages(rig, monkeypatch, lang):
     monkeypatch.setattr(i18n, "CURRENT", lang)
     panel = rig[0]()
     panel.open_settings_panel()

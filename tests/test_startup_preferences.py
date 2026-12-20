@@ -10,11 +10,11 @@ import startup_preferences as preferences
 
 def test_read_three_fields_without_modifying_the_file(tmp_path):
     config = tmp_path / "config.json"
-    content = json.dumps({"language": "de", "ui_scale_percent": 150,
+    content = json.dumps({"language": "en", "ui_scale_percent": 150,
                           "never_prompt_autosave_recovery": True, "other": "unchanged"}).encode()
     config.write_bytes(content)
     value = preferences.read_interface_preferences(config)
-    assert (value.language, value.ui_scale_percent, value.never_prompt_autosave_recovery) == ("de", 150, True)
+    assert (value.language, value.ui_scale_percent, value.never_prompt_autosave_recovery) == ("en", 150, True)
     assert config.read_bytes() == content
 
 
@@ -30,6 +30,12 @@ def test_oversized_startup_config_uses_defaults(tmp_path):
     config = tmp_path / "config.json"
     config.write_bytes(b" " * (preferences.MAX_SETTINGS_BYTES + 1))
     assert preferences.read_interface_preferences(config) == preferences.InterfacePreferences()
+
+
+def test_legacy_unavailable_language_falls_back_to_system_choice():
+    assert preferences.normalize_language("fr") == "auto"
+    assert preferences.normalize_language("de") == "auto"
+    assert preferences.normalize_language("zh-TW") == "zh_TW"
 
 
 def test_scale_preserves_existing_environment_factor_without_compounding_on_restart():
@@ -61,9 +67,9 @@ def test_scale_percent_is_an_integer_and_bounded():
 
 def test_large_integer_scale_is_clamped_without_float_overflow(tmp_path):
     config = tmp_path / "config.json"
-    config.write_text(json.dumps({"language": "de", "ui_scale_percent": 10 ** 400}), encoding="utf-8")
+    config.write_text(json.dumps({"language": "en", "ui_scale_percent": 10 ** 400}), encoding="utf-8")
     value = preferences.read_interface_preferences(config)
-    assert value.language == "de"
+    assert value.language == "en"
     assert value.ui_scale_percent == 200
     assert preferences.normalize_scale(-(10 ** 400)) == 75
 

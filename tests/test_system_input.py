@@ -452,7 +452,7 @@ def test_native_keyboard_coordinates_respect_screen_origin_and_scale(monkeypatch
     assert logical_keyboard_rect(screen) == QRect(-1920, round(600 / scale), round(1000 / scale), round(400 / scale))
 
 
-@pytest.mark.parametrize('language', ['zh', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja'])
+@pytest.mark.parametrize('language', ("zh", "zh_TW", "en"))
 def test_page_controls_fit_small_whiteboards_in_all_languages(document, monkeypatch, language):
     import i18n
     import toolbar_windows

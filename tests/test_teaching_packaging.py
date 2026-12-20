@@ -18,6 +18,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def locale_datas():
+    from packaging_policy import collect_locale_datas
+    files = collect_locale_datas()
+    assert sorted((Path(src).name, dst) for src, dst in files) == [
+        ('LICENSE', 'locale-licenses/zhconv'), ('LICENSE.data', 'locale-licenses/zhconv'),
+        ('zhcdict.json', 'zhconv')]
+    return files
+
+
 def companion_datas(root):
     from classisland_plugin_install import ASSET_DIR, PACKAGE_NAME
     return [(os.path.join(root, ASSET_DIR, name), ASSET_DIR) for name in (PACKAGE_NAME, 'bundle.json')]
@@ -122,6 +131,7 @@ def test_spec_includes_every_resource_at_the_runtime_catalog_path(source_root, s
     assert datas[:2] == [('LICENSE', '.'), ('THIRD_PARTY_LICENSES.txt', '.')]
     expected = {(str(path), path.parent.relative_to(source_root).as_posix()) for path in files}
     expected.update(companion_datas(source_root))
+    expected.update(locale_datas())
     assert set(datas[2:]) == expected
     assert len(datas) == len(expected) + 2
     assert all(isinstance(part, str) for pair in datas for part in pair)
@@ -131,7 +141,7 @@ def test_spec_keeps_legacy_release_without_resources_and_warns_unavailable(sourc
     run, _ = spec_runner
     with pytest.warns(RuntimeWarning, match='teaching.*unavailable'):
         _, calls = run(source_root)
-    assert calls[0][2]['datas'] == [('LICENSE', '.'), ('THIRD_PARTY_LICENSES.txt', '.')] + companion_datas(source_root)
+    assert calls[0][2]['datas'] == [('LICENSE', '.'), ('THIRD_PARTY_LICENSES.txt', '.')] + companion_datas(source_root) + locale_datas()
     exe = next(call[2] for call in calls if call[0] == 'EXE')
     collect = next(call[2] for call in calls if call[0] == 'COLLECT')
     assert exe['console'] is False
@@ -222,7 +232,7 @@ def test_spec_prunes_only_unsupported_qt_payload(source_root, spec_runner):
         'PyQt6\\Qt6\\plugins\\platforms\\qminimal.dll',
         'PyQt6\\Qt6\\plugins\\tls\\qopensslbackend.dll',
     }
-    supported = {'zh_CN', 'en', 'fr', 'es', 'de', 'ru', 'ko', 'ja'}
+    supported = {'zh_CN', 'zh_TW', 'en'}
     translation_prefix = 'PyQt6\\Qt6\\translations\\'
     captured = []
 
